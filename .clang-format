@@ -113,20 +113,30 @@ IfMacros:
   - KJ_IF_MAYBE
 IncludeBlocks:   Preserve
 IncludeCategories:
-  - Regex:           '^<ext/.*\.h>'
-    Priority:        2
-    SortPriority:    0
-    CaseSensitive:   false
-  - Regex:           '^<.*\.h>'
+  # ThorsAnvil ordering (also used by clangd to place auto-inserted includes):
+  #   1: Project config header       "NisseMCPConfig.h"
+  #   2: Local project headers       "DataCommon.h"
+  #   3: Library headers with a dir  "ThorSerialize/Traits.h"
+  #   4: C++ headers                 <string>  <boost/coroutine2/all.hpp>
+  #   5: C / system headers          <unistd.h>  <openssl/ssl.h>
+  - Regex:           '^"[A-Za-z0-9_]*Config\.h"$'
     Priority:        1
     SortPriority:    0
     CaseSensitive:   false
-  - Regex:           '^<.*'
+  - Regex:           '^"[^/]*"$'
     Priority:        2
     SortPriority:    0
     CaseSensitive:   false
-  - Regex:           '.*'
+  - Regex:           '^"[^/]+/.*"$'
     Priority:        3
+    SortPriority:    0
+    CaseSensitive:   false
+  - Regex:           '^<.*\.h>$'
+    Priority:        5
+    SortPriority:    0
+    CaseSensitive:   false
+  - Regex:           '^<.*>$'
+    Priority:        4
     SortPriority:    0
     CaseSensitive:   false
 IncludeIsMainRegex: '([-_](test|unittest))?$'
