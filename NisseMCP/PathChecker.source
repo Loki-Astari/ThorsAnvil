@@ -1,0 +1,86 @@
+
+namespace ThorsAnvil::Nisse::MCP
+{
+
+NISSEMCP_HEADER_ONLY_INCLUDE
+PathChecker::PathChecker(std::string_view uriIn)
+{
+    auto find = uriIn.find_first_of("?&#");
+    std::string_view uri = uriIn.substr(0, find);
+
+    std::size_t const size = std::size(uri);
+    std::size_t next = 0;
+    std::size_t varb = std::min(size, uri.find('{', next));
+    std::size_t vare = std::min(size, uri.find('}', varb));
+    if (varb == std::size(uri)) {
+        prefix.emplace_back(uri);
+        return;
+    }
+    while (next != size) {
+
+        prefix.emplace_back(uri.substr(next, varb - next));
+        if (varb != size) {
+            if (vare == size) {
+                throw std::runtime_error("Invalid Template URI. No closing brace");
+            }
+            variable.emplace_back(uri.substr(varb + 1, vare - varb - 1));
+        }
+
+        next = std::min(size, vare + 1);
+        varb = std::min(size, uri.find('{', next));
+        vare = std::min(size, uri.find('}', varb));
+    }
+
+    if (std::size(prefix) == std::size(variable)) {
+        prefix.emplace_back("");
+    }
+}
+
+NISSEMCP_HEADER_ONLY_INCLUDE
+bool PathChecker::isTemplate() const
+{
+    return prefix.size() > 1;
+}
+
+NISSEMCP_HEADER_ONLY_INCLUDE
+bool PathChecker::match(std::string_view uri, MapString& valueMap) const
+{
+    if (!isTemplate()) {
+        // Not a template so plain match
+        if (uri != prefix[0]) {
+            return false;
+        }
+    }
+    else
+    {
+        if (!uri.starts_with(prefix[0])) {
+            return false;
+        }
+        if (!uri.ends_with(prefix.back())) {
+            return false;
+        }
+
+        std::size_t varb = std::size(prefix[0]);
+        MapString  result;
+
+        for (std::size_t loop = 0; loop < std::size(variable) - 1; ++loop) {
+
+            std::size_t vare = uri.find(prefix[loop + 1], varb + 1);
+            if (vare == std::string_view::npos) {
+                return false;
+            }
+            result[variable[loop]] = uri.substr(varb, vare - varb);
+            varb = vare + std::size(prefix[loop + 1]);
+        }
+        std::size_t vare = std::size(uri) - std::size(prefix.back());
+        result[variable.back()] = uri.substr(varb, vare - varb);
+
+        for (auto& item: result) {
+            valueMap.insert_or_assign(std::move(item.first), std::move(item.second));
+        }
+    }
+
+    return true;
+}
+}
+

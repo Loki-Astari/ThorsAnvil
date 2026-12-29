@@ -1,0 +1,18 @@
+#include "ActionDiscovery.h"
+#include "ActionPrompt.h"
+#include "ActionTool.h"
+#include "ActionResource.h"
+#include "ActionCompletion.h"
+
+//std::string const ThorsAnvil::Nisse::MCP::Action::DiscoverRequest::method                 = "server/discover";
+//std::string const ThorsAnvil::Nisse::MCP::Action::PromptList::method                      = "prompts/list";
+//std::string const ThorsAnvil::Nisse::MCP::Action::PromptGet::method                       = "prompts/get";
+//std::string const ThorsAnvil::Nisse::MCP::Action::PromptListChangedNotification::method   = "notifications/prompts/list_changed";
+//std::string const ThorsAnvil::Nisse::MCP::Action::ResourceList::method                    = "resources/list";
+//std::string const ThorsAnvil::Nisse::MCP::Action::ResourceRead::method                    = "resources/read";
+//std::string const ThorsAnvil::Nisse::MCP::Action::ResourceTemplatesList::method           = "resources/templates/list";
+//std::string const ThorsAnvil::Nisse::MCP::Action::ResourceListChangedNotification::method = "notifications/resources/list_changed";
+//std::string const ThorsAnvil::Nisse::MCP::Action::SubscriptionsListen::method             = "subscriptions/listen";
+//std::string const ThorsAnvil::Nisse::MCP::Action::ToolList::method                        = "tools/list";
+//std::string const ThorsAnvil::Nisse::MCP::Action::ToolCall::method                        = "tools/call";
+// std::string const ThorsAnvil::Nisse::MCP::Action::CompletionComplete::method              = "completion/complete";

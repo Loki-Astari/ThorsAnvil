@@ -1,0 +1,342 @@
+#include "ClientConfig.h"
+#include "ActionDiscovery.h"
+#include "ActionPrompt.h"
+#include "ActionTool.h"
+#include "ActionResource.h"
+
+#include <condition_variable>
+#include <mutex>
+
+namespace ThorsAnvil::Nisse::MCP
+{
+
+NISSEMCP_HEADER_ONLY_INCLUDE
+ThorsAnvil::ThorsSocket::SocketStream Client::buildApplication(ClientConfig& args)
+{
+    if (args.appPath != "") {
+        // Create the appropriate stream (Connected to an application)
+        return ThorsAnvil::ThorsSocket::SocketStream{ThorsAnvil::ThorsSocket::ExecutableFile{args.appPath, args.appArgs}};
+    }
+    args.port = 5;
+    throw std::runtime_error("Only support local application");
+}
+
+NISSEMCP_HEADER_ONLY_INCLUDE
+Client::Client(ClientConfig&& args)
+    : application{buildApplication(args)}
+    , transport{application, application, [&](OptSerializableId id, int code){error(id, code);}}
+    , reactor{transport}
+    , state{Init}
+{
+
+    requestedVersion = std::move(args.supportedVersions);
+    std::sort(std::begin(requestedVersion), std::end(requestedVersion), std::greater<Version>());
+
+    cacheState[Discovery].forceUpdate       = args.autoUpdateExpiredCache;
+    cacheState[PromptList].forceUpdate      = args.autoUpdateExpiredCache;
+    cacheState[ToolList].forceUpdate        = args.autoUpdateExpiredCache;
+    cacheState[ResourceList].forceUpdate    = args.autoUpdateExpiredCache;
+    cacheState[ResTemplateList].forceUpdate = args.autoUpdateExpiredCache;
+
+    std::mutex              lock;
+    std::unique_lock        guard{lock};
+    std::condition_variable cond;
+    int                     count = 1;
+
+    retrieveFromServerDiscovery([&]()
+    {
+        std::unique_lock        guard{lock};
+        --count;
+        if (state == Init) {
+            if (serverInfo.prompts) {
+                ++count;
+                retrieveFromServerPromptList([&](){
+                    std::unique_lock        guard{lock};
+                    --count;
+                    cond.notify_all();
+                });
+            }
+            if (serverInfo.tools) {
+                ++count;
+                retrieveFromServerToolList([&](){
+                    std::unique_lock        guard{lock};
+                    --count;
+                    cond.notify_all();
+                });
+            }
+            if (serverInfo.resources) {
+                ++count;
+                retrieveFromServerResourceList([&](){
+                    std::unique_lock        guard{lock};
+                    --count;
+                    cond.notify_all();
+                });
+                ++count;
+                retrieveFromServerResTemplateList([&](){
+                    std::unique_lock        guard{lock};
+                    --count;
+                    cond.notify_all();
+                });
+            }
+        }
+        cond.notify_all();
+    });
+
+    // Start a thread running the reactor.
+    reactorThread = std::thread([&]()
+    {
+        try
+        {
+            reactor.run();
+        }
+        catch (std::exception const& e)
+        {
+            ThorsLogError("ThorsAnvil::ThorsSocket::SocketStream Client::Client", "reactorThread (thread)", "Reactor Thread Exiting with Exception: ", e.what());
+        }
+        catch (...)
+        {
+            ThorsLogError("ThorsAnvil::ThorsSocket::SocketStream Client::Client", "reactorThread (thread)", "Reactor Thread Exiting with Exception: unknown");
+        }
+    });
+
+    cond.wait(guard, [&](){return count == 0;});
+    if (state == Init) {
+        state = OK;
+    }
+    else {
+        application.close();
+        reactorThread.join();
+        throw std::runtime_error("Failed to correctly initialize");
+    }
+}
+
+NISSEMCP_HEADER_ONLY_INCLUDE
+Client::~Client()
+{
+    reactorThread.join();
+}
+
+NISSEMCP_HEADER_ONLY_INCLUDE
+void Client::error(OptSerializableId id, int code)
+{
+    std::cerr << "Error: " << (id.has_value() ? std::get<long>(id.value()) : 0) << " Code => " << code << "\n";
+}
+
+NISSEMCP_HEADER_ONLY_INCLUDE
+Version Client::findMaximumSharedVersion(Versions const& client, Versions const& server)
+{
+    std::size_t c = 0;
+    std::size_t s = 0;
+
+    while (c < client.size() && s < server.size()) {
+        if (client[c] == server[s]) {
+            return client[c];
+        }
+
+        ++((client[c] > server[s]) ? c : s);
+    }
+    state = NoVersionOverlap;
+    return Version::v2026_07_28;
+}
+
+NISSEMCP_HEADER_ONLY_INCLUDE
+void Client::retrieveFromServer(CachedData data)
+{
+    std::mutex              lock;
+    std::unique_lock        guard{lock};
+    std::condition_variable cond;
+    bool                    finished = false;
+
+    auto followup = [&]()
+    {
+        std::unique_lock    guard(lock);
+        finished = true;
+        cond.notify_all();
+    };
+
+    switch (data)
+    {
+        case Discovery:         retrieveFromServerDiscovery(std::move(followup));       break;
+        case PromptList:        retrieveFromServerPromptList(std::move(followup));      break;
+        case ToolList:          retrieveFromServerToolList(std::move(followup));        break;
+        case ResourceList:      retrieveFromServerResourceList(std::move(followup));    break;
+        case ResTemplateList:   retrieveFromServerResTemplateList(std::move(followup)); break;
+    }
+    cond.wait(guard, [&](){return finished;});
+}
+
+NISSEMCP_HEADER_ONLY_INCLUDE
+void Client::retrieveFromServerDiscovery(std::function<void()>&& followup)
+{
+    transport.sendRequest<Action::DiscoverRequest>(Data::RequestParams{}, [&, followup = std::move(followup)](Data::DiscoverResultIn&& response)
+    {
+        if (response.resultType != Data::ResultType::complete) {
+            // Error
+            // TODO: If the resultType is asking for user Input then we need to get info from the user
+            //       and call again providing the inputs required.
+            state = ResultTypeNotComplete;
+            followup();
+            return;
+        }
+        if (response.cacheScope != Data::CacheScope::Public) {
+            // ????
+            // TODO: Handle Private context
+            //       This is a future todo.
+        }
+        cacheState[Discovery].expires           = std::chrono::system_clock::now() + std::chrono::milliseconds{response.ttlMs};
+
+        serverInfo.prompts                      = response.capabilities.prompts.has_value();
+        serverInfo.tools                        = response.capabilities.tools.has_value();
+        serverInfo.resources                    = response.capabilities.resources.has_value();
+
+        cacheState[PromptList].serverNotify     = serverInfo.prompts    && response.capabilities.prompts.value().listChanged.value_or(false);
+        cacheState[ToolList].serverNotify       = serverInfo.tools      && response.capabilities.tools.value().listChanged.value_or(false);
+        cacheState[ResourceList].serverNotify   = serverInfo.resources  && response.capabilities.resources.value().listChanged.value_or(false);
+        cacheState[ResTemplateList].serverNotify= serverInfo.resources  && response.capabilities.resources.value().listChanged.value_or(false);
+
+
+        Versions    serverVersions{response.supportedVersions};
+        std::sort(std::begin(serverVersions), std::end(serverVersions), std::greater<Version>());
+        currentVersion  = findMaximumSharedVersion(requestedVersion, serverVersions);
+
+        if (response._meta.has_value()) {
+            serverInfo.icons        = response._meta.value().serverInfo.icons.value_or({});
+            serverInfo.name         = response._meta.value().serverInfo.name;
+            serverInfo.version      = response._meta.value().serverInfo.version;
+            serverInfo.title        = response._meta.value().serverInfo.title.value_or({});
+            serverInfo.description  = response._meta.value().serverInfo.description.value_or({});
+            serverInfo.websiteUrl   = response._meta.value().serverInfo.websiteUrl.value_or({});
+        }
+        serverInfo.instructions = response.instructions.value_or({});
+        serverInfo.ttl          = std::chrono::milliseconds{response.ttlMs};
+
+        reactor.addTimer(std::chrono::milliseconds{response.ttlMs}, [&]()
+        {
+            retrieveFromServerDiscovery([](){});
+        });
+
+        followup();
+    });
+}
+
+NISSEMCP_HEADER_ONLY_INCLUDE
+void Client::retrieveFromServerPromptList(std::function<void()>&& followup, OptString cursor)
+{
+    transport.sendRequest<Action::PromptList>(Data::PaginatedRequestParams{.cursor=cursor}, [&, followup = std::move(followup)](Data::ListPromptsResultIn&& response) mutable
+    {
+        if (response.resultType != Data::ResultType::complete) {
+            // Error
+            // TODO: If the resultType is asking for user Input then we need to get info from the user
+            //       and call again providing the inputs required.
+            state = ResultTypeNotComplete;
+            followup();
+            return;
+        }
+        if (response.cacheScope != Data::CacheScope::Public) {
+            // ????
+            // TODO: Handle Private context
+            //       This is a future todo.
+        }
+        cacheState[PromptList].expires = std::chrono::system_clock::now() + std::chrono::milliseconds{response.ttlMs};
+        std::move(std::begin(response.prompts), std::end(response.prompts), std::back_inserter(prompts));
+
+        if (response.nextCursor.has_value()) {
+            retrieveFromServerPromptList(std::move(followup), response.nextCursor.value());
+        }
+        else {
+            followup();
+        }
+    });
+}
+
+NISSEMCP_HEADER_ONLY_INCLUDE
+void Client::retrieveFromServerToolList(std::function<void()>&& followup, OptString cursor)
+{
+    transport.sendRequest<Action::ToolList>(Data::PaginatedRequestParams{.cursor=cursor}, [&, followup = std::move(followup)](Data::ListToolsResultIn&& response) mutable
+    {
+        if (response.resultType != Data::ResultType::complete) {
+            // Error
+            // TODO: If the resultType is asking for user Input then we need to get info from the user
+            //       and call again providing the inputs required.
+            state = ResultTypeNotComplete;
+            followup();
+            return;
+        }
+        if (response.cacheScope != Data::CacheScope::Public) {
+            // ????
+            // TODO: Handle Private context
+            //       This is a future todo.
+        }
+        cacheState[ToolList].expires = std::chrono::system_clock::now() + std::chrono::milliseconds{response.ttlMs};
+        std::move(std::begin(response.tools), std::end(response.tools), std::back_inserter(tools));
+
+        if (response.nextCursor.has_value()) {
+            retrieveFromServerToolList(std::move(followup), response.nextCursor.value());
+        }
+        else {
+            followup();
+        }
+    });
+}
+
+NISSEMCP_HEADER_ONLY_INCLUDE
+void Client::retrieveFromServerResourceList(std::function<void()>&& followup, OptString cursor)
+{
+    transport.sendRequest<Action::ResourceList>(Data::PaginatedRequestParams{.cursor=cursor}, [&, followup = std::move(followup)](Data::ListResourcesResultIn&& response) mutable
+    {
+        if (response.resultType != Data::ResultType::complete) {
+            // Error
+            // TODO: If the resultType is asking for user Input then we need to get info from the user
+            //       and call again providing the inputs required.
+            state = ResultTypeNotComplete;
+            followup();
+            return;
+        }
+        if (response.cacheScope != Data::CacheScope::Public) {
+            // ????
+            // TODO: Handle Private context
+            //       This is a future todo.
+        }
+        cacheState[ResourceList].expires = std::chrono::system_clock::now() + std::chrono::milliseconds{response.ttlMs};
+        std::move(std::begin(response.resources), std::end(response.resources), std::back_inserter(resources));
+
+        if (response.nextCursor.has_value()) {
+            retrieveFromServerResourceList(std::move(followup), response.nextCursor.value());
+        }
+        else {
+            followup();
+        }
+    });
+}
+
+NISSEMCP_HEADER_ONLY_INCLUDE
+void Client::retrieveFromServerResTemplateList(std::function<void()>&& followup, OptString cursor)
+{
+    transport.sendRequest<Action::ResourceTemplatesList>(Data::PaginatedRequestParams{.cursor=cursor}, [&, followup = std::move(followup)](Data::ListResourceTemplatesResultIn&& response) mutable
+    {
+        if (response.resultType != Data::ResultType::complete) {
+            // Error
+            // TODO: If the resultType is asking for user Input then we need to get info from the user
+            //       and call again providing the inputs required.
+            state = ResultTypeNotComplete;
+            followup();
+            return;
+        }
+        if (response.cacheScope != Data::CacheScope::Public) {
+            // ????
+            // TODO: Handle Private context
+            //       This is a future todo.
+        }
+        cacheState[ResourceList].expires = std::chrono::system_clock::now() + std::chrono::milliseconds{response.ttlMs};
+        std::move(std::begin(response.resourceTemplates), std::end(response.resourceTemplates), std::back_inserter(resTemplate));
+
+        if (response.nextCursor.has_value()) {
+            retrieveFromServerResTemplateList(std::move(followup), response.nextCursor.value());
+        }
+        else {
+            followup();
+        }
+    });
+}
+}
+

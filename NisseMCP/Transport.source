@@ -1,0 +1,119 @@
+
+namespace ThorsAnvil::Nisse::MCP
+{
+
+NISSEMCP_HEADER_ONLY_INCLUDE
+ThorsAnvil::Serialize::PrinterConfig const& Transport::outputConfig()
+{
+    static const ThorsAnvil::Serialize::PrinterConfig outputConfigVal{ThorsAnvil::Serialize::OutputType::Stream};
+    return outputConfigVal;
+}
+NISSEMCP_HEADER_ONLY_INCLUDE
+ThorsAnvil::Serialize::ParserConfig const& Transport::inputConfig()
+{
+    static const ThorsAnvil::Serialize::ParserConfig inputConfigVal{ThorsAnvil::Serialize::ParserConfig{ThorsAnvil::Serialize::ParseType::Strict}.setValidateNoTrailingData()};
+    return inputConfigVal;
+}
+
+NISSEMCP_HEADER_ONLY_INCLUDE
+bool Transport::isValidRequest(JsonRPCInput const& request)
+{
+    if (request.jsonrpc != "2.0") {
+        ThorsLogDebug("ThorsAnvil::Nisse::MCP::Transport", "isValidRequest", "jsonrpc is not 2.0");
+        return false;
+    }
+    int info = 0;
+    info += request.params.has_value() ? 1 :0;
+    info += request.result.has_value() ? 1 :0;
+    info += request.error.has_value() ? 1 :0;
+    if (info != 1) {
+        ThorsLogDebug("ThorsAnvil::Nisse::MCP::Transport", "isValidRequest", "only one of params/result/error expected");
+        return false;
+    }
+    if (request.params.has_value()) {
+        if (!request.method.has_value()) {
+            ThorsLogDebug("ThorsAnvil::Nisse::MCP::Transport", "isValidRequest", "Request/Notification without method");
+            return false;
+        }
+    }
+    else {
+        if (request.method.has_value()) {
+            ThorsLogDebug("ThorsAnvil::Nisse::MCP::Transport", "isValidRequest", "Result/Error with method");
+            return false;
+        }
+    }
+    return true;
+}
+
+NISSEMCP_HEADER_ONLY_INCLUDE
+bool Transport::getRequestOrNotification(JsonRPCInput& jsonRPCrequest)
+{
+    std::string    line;
+    while (std::getline(input, line))
+    {
+        jsonRPCrequest.id.reset();
+        jsonRPCrequest.method.reset();
+        jsonRPCrequest.params.reset();
+        jsonRPCrequest.result.reset();
+        jsonRPCrequest.error.reset();
+        jsonRPCrequest.result.reset();
+
+        if (!(line >> ThorsAnvil::Serialize::jsonImporter(jsonRPCrequest, inputConfig()))) {
+            sendError(0, MCPParseError{LogInfoInternal{"me", line}}, "ThorsAnvil::Nisse::MCP::Transport", "getRequestOrNotification", "Parse Error");
+            ThorsLogDebug("ThorsAnvil::Nisse::MCP::Transport", "getRequestOrNotification", "-32700: Parse Error: >", line, "<");
+            continue;
+        }
+        // Check we have a valid JsonRPC request.
+        if (!isValidRequest(jsonRPCrequest)) {
+            sendError(jsonRPCrequest.id, MCPInvalidRequest{LogInfoInternal{"me", line}}, "ThorsAnvil::Nisse::MCP::Transport", "getRequestOrNotification", "Invalid Request");
+            continue;
+        }
+
+        // Does not contain a result then we have a request or a notification.
+        // Return to caller.
+        if (jsonRPCrequest.params.has_value()) {
+            // Return true so that these are handeled in the Reactor level.
+            ThorsLogInfo("ThorsAnvil::Nisse::MCP::Transport", "getRequestOrNotification", "Returning to reactor to handle request or notification");
+            return true;
+        }
+
+        // We have a result on the input stream.
+        // We handle these in the transport layer.
+        if (!jsonRPCrequest.id.has_value()) {
+            sendError(jsonRPCrequest.id, MCPInvalidRequest{LogInfoInternal{"me", line}}, "ThorsAnvil::Nisse::MCP::Transport", "getRequestOrNotification", "Invalid Request missing ID in result");
+            ThorsLogDebug("ThorsAnvil::Nisse::MCP::Transport", "getRequestOrNotification", "-32600: Invalid Request: No ID >", line, "<");
+            continue;
+        }
+        if (!std::holds_alternative<long>(jsonRPCrequest.id.value())) {
+            sendError(jsonRPCrequest.id, MCPInvalidRequest{LogInfoInternal{"me", line}}, "ThorsAnvil::Nisse::MCP::Transport", "getRequestOrNotification", "Invalid Request ID is not valid");
+            ThorsLogDebug("ThorsAnvil::Nisse::MCP::Transport", "getRequestOrNotification", "-32600: Invalid Request: ID not integer >", line, "<");
+            continue;
+        }
+
+        ResponseCB<std::string_view> handler;
+        Data::RequestId id = jsonRPCrequest.id.value();
+        {
+            std::unique_lock    guard(responseLock);
+            auto find = responseMap.find(id);
+            if (find == responseMap.end()) {
+                ThorsLogInfo("ThorsAnvil::Nisse::MCP::Transport", "getRequestOrNotification", "Response to an unknown request. Ignoring");
+                continue;
+            }
+            handler = std::move(find->second);
+            responseMap.erase(find);
+        }
+        // Found the action we have to execute for this response.
+
+        if (jsonRPCrequest.error.has_value()) {
+            ThorsLogInfo("ThorsAnvil::Nisse::MCP::Transport", "getRequestOrNotification", "ERROR handling");
+            // TODO
+        }
+        else {
+            ThorsLogInfo("ThorsAnvil::Nisse::MCP::Transport", "getRequestOrNotification", "Response: Id:", id, " >", line, "<");
+            handler(jsonRPCrequest.result.value().getView());
+        }
+    }
+    return false;
+}
+}
+

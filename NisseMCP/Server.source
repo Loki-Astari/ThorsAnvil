@@ -1,0 +1,566 @@
+#include "MapStringWithEnvironment.h"
+
+#include <type_traits>
+#include <variant>
+
+
+namespace ThorsAnvil::Nisse::MCP
+{
+using namespace std::string_literals;
+
+const MapJSONObject    ServerType::Tool::defaultArguments;
+
+template<typename R, typename T>
+std::optional<R> Server::buildCapability(std::vector<T*> const& data, bool updateNotify)
+{
+    return data.empty()
+        ? std::optional<R>{}
+        : R{updateNotify};
+}
+
+template<typename R, typename T1, typename T2>
+std::optional<R> Server::buildCapability(std::vector<T1*> const& resources, std::vector<T2*> const& templateResources, bool updateNotify)
+{
+    auto result = buildCapability<R>(resources, updateNotify);
+    if (result.has_value()) {
+        return result;
+    }
+    return buildCapability<R>(templateResources, updateNotify);
+}
+
+NISSEMCP_HEADER_ONLY_INCLUDE
+Server::Server(ServerConfig&& inArgs, Transport& transport)
+    : Reactor{transport}
+    , args{std::move(inArgs)}
+    , transport{transport}
+    , meta{args.meta}
+{
+    std::ios_base::sync_with_stdio(false);
+    std::cin.tie(nullptr);
+
+    if (args.supported.size() == 0) {
+        args.supported.emplace_back(Version::v2026_07_28);
+    }
+    std::sort(std::begin(args.supported), std::end(args.supported), std::greater<Version>{});
+
+    addAction<Action::DiscoverRequest>([&](Data::RequestParams&& param, ActionTransport<Action::DiscoverRequest>& transport)
+    {
+        discoverRequest(std::move(param), transport);
+    });
+    addAction<Action::PromptList>([&](Data::PaginatedRequestParams&& param, ActionTransport<Action::PromptList>& transport)
+    {
+        promptList(std::move(param), transport);
+    });
+    addAction<Action::ToolList>([&](Data::PaginatedRequestParams&& param, ActionTransport<Action::ToolList>& transport)
+    {
+        toolList(std::move(param), transport);
+    });
+    addAction<Action::ResourceList>([&](Data::PaginatedRequestParams&& param, ActionTransport<Action::ResourceList>& transport)
+    {
+        resourceList(std::move(param), transport);
+    });
+    addAction<Action::ResourceTemplatesList>([&](Data::PaginatedRequestParams&& param, ActionTransport<Action::ResourceTemplatesList>& transport)
+    {
+        resourceTemplateList(std::move(param), transport);
+    });
+    addAction<Action::PromptGet>([&](Data::GetPromptRequestParams&& param, ActionTransport<Action::PromptGet>& transport)
+    {
+        promptGet(std::move(param), transport);
+    });
+    addAction<Action::ResourceRead>([&](Data::ReadResourceRequestParams&& param, ActionTransport<Action::ResourceRead>& transport)
+    {
+        readResouce(std::move(param), transport);
+    });
+    addAction<Action::ToolCall>([&](Data::CallToolRequestParams&& param, ActionTransport<Action::ToolCall>& transport)
+    {
+        toolCall(std::move(param), transport);
+    });
+    addAction<Action::CompletionComplete>([&](Data::CompleteRequestParams&& param, ActionTransport<Action::CompletionComplete>& transport)
+    {
+        std::visit(CompletionCaller{*this, param, transport}, param.ref);
+        // Effectively calls one of:
+        //      void completionCompletePrompt(param.ref, param, transport);
+        //      void completionCompleteRefTemp(param.ref, param, transport);
+    });
+
+}
+
+NISSEMCP_HEADER_ONLY_INCLUDE
+void Server::discoverRequest(Data::RequestParams&& /*param*/, ActionTransport<Action::DiscoverRequest>& transport)
+{
+    Data::DiscoverResultOut    result
+    {
+        .resultType         = Data::ResultType::complete,
+        .supportedVersions  = args.supported,
+        .capabilities       =
+        {
+            .prompts    = buildCapability<Data::CapabilityList>(prompts, args.promptUpdateNotify),
+            .tools      = buildCapability<Data::CapabilityList>(tools, args.toolUpdateNotify),
+            .resources  = buildCapability<Data::CapabilityResource>(resources, resTemplates, args.resourceUpdateNotify),
+            .completions= buildCapability<Data::CapabilityEmpty>(promptCompletion, resTemplCompletion, false),
+        },
+        ._meta              = meta,
+#if 0
+        ._meta              = Data::ResultMetaObject
+        {
+            .serverInfo = Data::Implementation
+            {
+                .name = args.name,
+                .version = args.version
+            }
+        },
+#endif
+        .instructions       = args.instructions,
+        .ttlMs              = args.ttlMs,
+        .cacheScope         = Data::CacheScope::Public
+    };
+    transport.sendResponse(result);
+}
+
+NISSEMCP_HEADER_ONLY_INCLUDE
+void Server::promptList(Data::PaginatedRequestParams&& param, ActionTransport<Action::PromptList>& transport)
+{
+    transport.sendResponse(getList<Action::PromptList, ServerType::Prompt>(param, prompts));
+}
+
+NISSEMCP_HEADER_ONLY_INCLUDE
+void Server::toolList(Data::PaginatedRequestParams&& param, ActionTransport<Action::ToolList>& transport)
+{
+    transport.sendResponse(getList<Action::ToolList, ServerType::Tool>(param, tools));
+}
+
+NISSEMCP_HEADER_ONLY_INCLUDE
+void Server::resourceList(Data::PaginatedRequestParams&& param, ActionTransport<Action::ResourceList>& transport)
+{
+    transport.sendResponse(getList<Action::ResourceList, ServerType::Resource>(param, resources));
+}
+
+NISSEMCP_HEADER_ONLY_INCLUDE
+void Server::resourceTemplateList(Data::PaginatedRequestParams&& param, ActionTransport<Action::ResourceTemplatesList>& transport)
+{
+    transport.sendResponse(getList<Action::ResourceTemplatesList, ServerType::Resource>(param, resTemplates));
+}
+
+NISSEMCP_HEADER_ONLY_INCLUDE
+void Server::promptGet(Data::GetPromptRequestParams&& param, ActionTransport<Action::PromptGet>& transport)
+{
+    auto find = std::find_if(std::begin(prompts), std::end(prompts), [&](ServerType::Prompt const* prompt){return prompt->name == param.name;});
+    if (find == std::end(prompts)) {
+        throw MCP::MCPInvalidParam{"Unknown Prompt: no_such_promp"sv, LogInfoInternal{"me", param.name}};
+    }
+    ServerType::Prompt&                 prompt = *(*find);
+    ServerType::PromptActionTransport   promptGetTransport(meta, transport);
+    prompt.execute(promptGetTransport, param.arguments.value_or(Data::ArgumentValues{}));
+}
+
+NISSEMCP_HEADER_ONLY_INCLUDE
+void Server::readResouce(Data::ReadResourceRequestParams&& param, ActionTransport<Action::ResourceRead>& transport)
+{
+    // TODO: Add session info to values.
+    //       Probably need to pass some info.
+    MapStringWithEnvironment    values;
+
+    auto find = std::find_if(std::begin(resources), std::end(resources), [&param, &values](auto const& res){return res->matchURL(param.uri, values);});
+    if (find == std::end(resources)) {
+        find = std::find_if(std::begin(resTemplates), std::end(resTemplates), [&param, &values](auto const& res){return res->matchURL(param.uri, values);});
+        if (find == std::end(resTemplates)) {
+            throw MCP::MCPInvalidParam{"Resource not found"sv, LogInfoInternal{"me", param.uri}};
+        }
+    }
+
+    ServerType::Resource&           resource = *(*find);
+    ServerType::ResourceActionTransport     resourceTransport{meta, transport};
+    resource.getResource(resourceTransport, values);
+}
+
+NISSEMCP_HEADER_ONLY_INCLUDE
+void Server::toolCall(Data::CallToolRequestParams&& param, ActionTransport<Action::ToolCall>& transport)
+{
+    auto find = std::find_if(std::begin(tools), std::end(tools), [&param](auto const& tool){return param.name == tool->name;});
+    if (find == std::end(tools)) {
+        throw MCP::MCPInvalidParam{"Tool not found"sv, LogInfoInternal{"me", param.name}};
+    }
+
+    ServerType::Tool&           tool = *(*find);
+    ServerType::ServerToolTransport         toolTransport{meta, transport};
+    Data::MapPODValue           alternativeValues;
+    Data::MapPODValue&          values = param.arguments.has_value() ? param.arguments.value() : alternativeValues;
+    try
+    {
+        if (tool.validateArguments(toolTransport, values)) {
+            static const Data::InputResponses  noInput;
+            Data::InputResponses const&  input = param.inputResponses.value_or(noInput);
+            tool.call(toolTransport, values, input);
+        }
+    }
+    catch (ErrorOut<LogInfoInternal> const&)    {throw;}
+    catch (std::exception const& e) {toolTransport.isError(true);toolTransport.sendResponse(Data::TextContent{.text = std::format("Tool Exception: {}", e.what())});}
+    catch (...)                     {toolTransport.isError(true);toolTransport.sendResponse(Data::TextContent{.text = "Tool Exception: Unknown"});}
+}
+
+NISSEMCP_HEADER_ONLY_INCLUDE
+void Server::completionCompletePrompt(Data::PromptReference const& promptRef, Data::CompleteRequestParams& param, ActionTransport<Action::CompletionComplete>& transport)
+{
+    ServerType::CompletionActionTransport   completionTransport{meta, transport};
+
+    auto find = std::find_if(std::begin(promptCompletion), std::end(promptCompletion), [&promptRef](auto const& prompt){return promptRef.name == prompt->name;});
+    if (find == std::end(promptCompletion)) {
+        completionTransport.sendResponse();
+        return;
+    }
+
+    ServerType::Prompt&                     prompt = *(*find);
+    try
+    {
+        prompt.complete(promptRef, param, completionTransport);
+    }
+    catch (std::exception const& e)
+    {
+        // Internal errors: -32603 (Internal error)
+        transport.sendError(ErrorOut{-32603, "Internal Error", LogInfoInternal{"me", promptRef.name, e.what()}});
+    }
+    catch (...)
+    {
+        // Internal errors: -32603 (Internal error)
+        transport.sendError(ErrorOut{-32603, "Internal Error", LogInfoInternal{"me", promptRef.name}});
+    }
+}
+
+NISSEMCP_HEADER_ONLY_INCLUDE
+void Server::completionCompleteRefTemp(Data::ResourceTemplateReference const& resTempRef, Data::CompleteRequestParams& param, ActionTransport<Action::CompletionComplete>& transport)
+{
+    using namespace std::string_view_literals;
+    ServerType::CompletionActionTransport   completionTransport{meta, transport};
+    auto find = std::find_if(std::begin(resTemplCompletion), std::end(resTemplCompletion),
+                             [&resTempRef](auto const& resource)
+                             {
+                                return resTempRef.uri == resource->uriTemplate.value_or("?"s);
+                             });
+    if (find == std::end(resTemplCompletion)) {
+        completionTransport.sendResponse();
+        return;
+    }
+
+    try
+    {
+        ServerType::Resource&                   resource = *(*find);
+        resource.complete(resTempRef, param, completionTransport);
+    }
+    catch (std::exception const& e)
+    {
+        // Internal errors: -32603 (Internal error)
+        transport.sendError(ErrorOut{-32603, "Internal Error", LogInfoInternal{"me", resTempRef.uri, e.what()}});
+    }
+    catch (...)
+    {
+        // Internal errors: -32603 (Internal error)
+        transport.sendError(ErrorOut{-32603, "Internal Error", LogInfoInternal{"me", resTempRef.uri}});
+    }
+}
+
+NISSEMCP_HEADER_ONLY_INCLUDE
+void Server::addPrompt(ServerType::Prompt& prompt)
+{
+    prompts.emplace_back(&prompt);
+    if (prompt.hasCompletion()) {
+        promptCompletion.emplace_back(&prompt);
+    }
+    if (args.promptUpdateNotify && isRunning()) {
+        transport.sendNotification<Action::PromptListChangedNotification>(Data::NotificationParams{});
+    }
+}
+
+NISSEMCP_HEADER_ONLY_INCLUDE
+void Server::addTool(ServerType::Tool& tool)
+{
+    tools.emplace_back(&tool);
+    if (args.promptUpdateNotify && isRunning()) {
+        transport.sendNotification<Action::PromptListChangedNotification>(Data::NotificationParams{});
+    }
+}
+
+NISSEMCP_HEADER_ONLY_INCLUDE
+void Server::addResource(ServerType::Resource& resource)
+{
+    std::vector<ServerType::Resource*>& dst = !resource.isTemplate() ? resources : resTemplates;
+
+    dst.emplace_back(&resource);
+    if (resource.hasCompletion()) {
+        resTemplCompletion.emplace_back(&resource);
+    }
+    if (args.resourceUpdateNotify && isRunning()) {
+        transport.sendNotification<Action::ResourceListChangedNotification>(Data::NotificationParams{});
+    }
+}
+
+NISSEMCP_HEADER_ONLY_INCLUDE
+bool ServerType::Tool::validateType(ServerToolTransport& toolTransport, std::string const& argumentName, Data::PODValue const& argumentValue, Data::Property const& property) const
+{
+    Data::PODType   argumentType  = argumentValue.getType();
+    if (property.type.has_value())
+    {
+        // Input argument found. Check that it is the correct type.
+        if (argumentType != property.type.value()) {
+            // Special case. If the input is integer that is as good as a number.
+            //               A number is not an integer as it has non integer part.
+            if (!(argumentType == Data::PODType::Integer && property.type.value() == Data::PODType::Number)) {
+                toolTransport.isError(true);
+                toolTransport.sendResponse(
+                    // Error: Invalid Type. Input argument a type integer but expected number
+                    Data::TextContent{.text = std::format("Error: Invalid Type. Input argument {} type {} but expected {}", argumentName, Data::to_string_view(argumentType), Data::to_string_view(property.type.value()))}
+                );
+                return false;
+            }
+        }
+    }
+    else if (property.anyOf.has_value())
+    {
+        bool ok = false;
+        for (auto const& sub: property.anyOf.value()) {
+            if (argumentType == sub.type) {
+                ok = true;
+                break;
+            }
+        }
+        if (!ok) {
+            std::string sep;
+            std::stringstream expectedTypes;
+            for (auto const& sub: property.anyOf.value()) {
+                expectedTypes << sep << Data::to_string_view(sub.type);
+                sep = ", ";
+            }
+
+            toolTransport.isError(true);
+            toolTransport.sendResponse(
+                Data::TextContent{.text = std::format("Error: Invalid Type. Input argument {} type {} but expected any of {}", argumentName,  Data::to_string_view(argumentType), expectedTypes.str())}
+            );
+            return false;
+        }
+    }
+    return true;
+}
+
+NISSEMCP_HEADER_ONLY_INCLUDE
+bool ServerType::Tool::validateNull(ServerToolTransport& /*toolTransport*/, std::string const& /*argumentName*/, Data::Property const& /*property*/) const
+{
+    return true;
+}
+
+NISSEMCP_HEADER_ONLY_INCLUDE
+bool ServerType::Tool::validateBool(ServerToolTransport& /*toolTransport*/, std::string const& /*argumentName*/, bool const& /*value*/, Data::Property const& /*property*/) const
+{
+    return true;
+}
+
+NISSEMCP_HEADER_ONLY_INCLUDE
+bool ServerType::Tool::validateString(ServerToolTransport& toolTransport, std::string const& argumentName, std::string const& value, Data::Property const& property) const
+{
+    if (property.enumValue.has_value()) {
+        auto find = std::find(std::begin(property.enumValue.value()), std::end(property.enumValue.value()), value);
+        if (find == std::end(property.enumValue.value())) {
+            std::stringstream message;
+            std::string sep;
+            for (auto const& enumItem: property.enumValue.value()) {
+                message << sep << enumItem;
+                sep = ", ";
+            }
+            toolTransport.isError(true);
+            toolTransport.sendResponse(
+                Data::TextContent{.text = std::format("Error: Bad Enum. Input argument {} enum value expected >{}< got >{}<", argumentName, message.str(), value)}
+            );
+            return false;
+        }
+        return true;
+    }
+    bool ok = true;
+    if (property.maxLength.has_value()) {
+        if (value.size() > static_cast<std::size_t>(property.maxLength.value())) {
+            toolTransport.isError(true);
+            toolTransport.sendResponse(
+                Data::TextContent{.text = std::format("Error: Bad Length. Input argument {} exceeds maxLength {} with a length of {}", argumentName, property.maxLength.value(), value.size())}
+            );
+            ok = false;
+        }
+    }
+    if (property.format.has_value()) {
+        switch (property.format.value())
+        {
+            case Data::StringFormat::None:      break;
+            case Data::StringFormat::Uri:       ok = validateURI(toolTransport, argumentName, value)        && ok;break;
+            case Data::StringFormat::EMail:     ok = validateEMail(toolTransport, argumentName, value)      && ok;break;
+            case Data::StringFormat::Date:      ok = validateDate(toolTransport, argumentName, value)       && ok;break;
+            case Data::StringFormat::DateTime:  ok = validateDateTime(toolTransport, argumentName, value)   && ok;break;
+        }
+    }
+    return ok;
+
+#if 0
+    // TODO
+    OptStrings              enumNames;          // This is a display values for the enumValues field.
+#endif
+}
+
+NISSEMCP_HEADER_ONLY_INCLUDE
+bool ServerType::Tool::validateURI(ServerToolTransport& /*toolTransport*/, std::string const& /*argumentName*/, std::string const& /*value*/) const
+{
+#if 0
+    auto find = value.find("://");
+    if (find == std::string::npos || find+3 == value.size()) {
+        toolTransport.isError(true);
+        toolTransport.sendResponse(
+            Data::TextContent{.text = std::format("Error: Invalid Format URI. Input argument {} does not have expected format of URI >{}<", argumentName, value)}
+        );
+        return false;
+    }
+#endif
+    return true;
+}
+
+NISSEMCP_HEADER_ONLY_INCLUDE
+bool ServerType::Tool::validateEMail(ServerToolTransport& /*toolTransport*/, std::string const& /*argumentName*/, std::string const& /*value*/) const
+{
+    return true;
+}
+
+NISSEMCP_HEADER_ONLY_INCLUDE
+bool ServerType::Tool::validateDate(ServerToolTransport& /*toolTransport*/, std::string const& /*argumentName*/, std::string const& /*value*/) const
+{
+    return true;
+}
+
+NISSEMCP_HEADER_ONLY_INCLUDE
+bool ServerType::Tool::validateDateTime(ServerToolTransport& /*toolTransport*/, std::string const& /*argumentName*/, std::string const& /*value*/) const
+{
+    return true;
+}
+
+NISSEMCP_HEADER_ONLY_INCLUDE
+bool ServerType::Tool::validateInteger(ServerToolTransport& toolTransport, std::string const& argumentName, long const& value, Data::Property const& property) const
+{
+    bool ok = true;
+    if (property.minimum.has_value() && (value < property.minimum.value())) {
+        toolTransport.isError(true);
+        toolTransport.sendResponse(
+            Data::TextContent{.text = std::format("Error: Bad Range. Input argument {} below minimum {} with >{}<", argumentName, property.minimum.value(), value)}
+        );
+        ok = false;
+    }
+    if (property.maximum.has_value() && (value > property.maximum.value())) {
+        toolTransport.isError(true);
+        toolTransport.sendResponse(
+            Data::TextContent{.text = std::format("Error: Bad Range. Input argument {} above maximum {} with >{}<", argumentName, property.maximum.value(), value)}
+        );
+        ok = false;
+    }
+    return ok;
+}
+
+NISSEMCP_HEADER_ONLY_INCLUDE
+bool ServerType::Tool::validateNumber(ServerToolTransport& toolTransport, std::string const& argumentName, double const& value, Data::Property const& property) const
+{
+    bool ok = true;
+    if (property.minimum.has_value() && (value < property.minimum.value())) {
+        toolTransport.isError(true);
+        toolTransport.sendResponse(
+            Data::TextContent{.text = std::format("Error: Bad Range. Input argument {} below minimum {} with >{}<", argumentName, property.minimum.value(), value)}
+        );
+        ok = false;
+    }
+    if (property.maximum.has_value() && (value > property.maximum.value())) {
+        toolTransport.isError(true);
+        toolTransport.sendResponse(
+            Data::TextContent{.text = std::format("Error: Bad Range. Input argument {} above maximum {} with >{}<", argumentName, property.maximum.value(), value)}
+        );
+        ok = false;
+    }
+    return ok;
+}
+
+NISSEMCP_HEADER_ONLY_INCLUDE
+bool ServerType::Tool::validateObject(ServerToolTransport& /*toolTransport*/, std::string const& /*argumentName*/, JSONObject const& /*value*/, Data::Property const& /*property*/) const
+{
+    // TODO
+    return true;
+}
+
+NISSEMCP_HEADER_ONLY_INCLUDE
+bool ServerType::Tool::validateArray(ServerToolTransport& /*toolTransport*/, std::string const& /*argumentName*/, JSONObject const& /*value*/, Data::Property const& /*property*/) const
+{
+#if 0
+    // TODO
+    OptSubProperty          items;              // When type is Array
+#endif
+    return true;
+}
+
+NISSEMCP_HEADER_ONLY_INCLUDE
+bool ServerType::Tool::validateArguments(ServerToolTransport& toolTransport, Data::MapPODValue& values) const
+{
+    bool ok = true;
+
+    // check required parameters.
+    if (inputSchema.required.has_value()) {
+        for (auto const& required: inputSchema.required.value()) {
+            auto find = values.find(required);
+            if (find == std::end(values)) {
+                toolTransport.isError(true);
+                toolTransport.sendResponse(
+                    Data::TextContent{.text = std::format("Error: Missing required parameter {}", required)}
+                );
+                ok = false;
+            }
+        }
+    }
+    if (!inputSchema.additionalProperties.value_or(true)) {
+        for (auto const& value: values) {
+            auto find = std::find_if(std::begin(inputSchema.properties), std::end(inputSchema.properties), [&value](auto const& item){return item.first == value.first;});
+            if (find == std::end(inputSchema.properties)) {
+                toolTransport.isError(true);
+                toolTransport.sendResponse(
+                    Data::TextContent{.text = std::format("Error: Extra parameter were not allowed {}", value.first)}
+                );
+            }
+        }
+    }
+
+    // provide default values for properties that are not provided.
+    for (auto const& property: inputSchema.properties) {
+        auto find = values.find(property.first);
+        if (find == std::end(values))
+        {
+            // No value in the arguments from the client.
+            // But the input schema has a default value.
+            if (property.second.defaultValue.has_value()) {
+                values.insert_or_assign(property.first, Data::PODValue{property.second.defaultValue.value()});
+            }
+        }
+        else
+        {
+            auto const&     argumentName  = find->first;
+            Data::PODValue& argumentValue = find->second;
+
+            if (!validateType(toolTransport, argumentName, argumentValue, property.second)) {
+                ok = false;
+                continue;
+            }
+
+            switch (argumentValue.getType())
+            {
+                case Data::PODType::Null:       ok = validateNull(toolTransport, argumentName, property.second)                                         && ok;break;
+                case Data::PODType::Boolean:    ok = validateBool(toolTransport, argumentName, argumentValue.getData<bool>(), property.second)          && ok;break;
+                case Data::PODType::String:     ok = validateString(toolTransport, argumentName, argumentValue.getData<std::string>(), property.second) && ok;break;
+                case Data::PODType::Integer:    ok = validateInteger(toolTransport, argumentName, argumentValue.getData<long>(), property.second)       && ok;break;
+                case Data::PODType::Number:     ok = validateNumber(toolTransport, argumentName, argumentValue.getData<double>(), property.second)      && ok;break;
+                case Data::PODType::Object:     ok = validateObject(toolTransport, argumentName, argumentValue.getData<JSONObject>(), property.second) && ok;break;
+                case Data::PODType::Array:      ok = validateArray(toolTransport, argumentName, argumentValue.getData<JSONObject>(), property.second)  && ok;break;
+            }
+#if 0
+    // TODO ??
+    OptValueOptions         oneOf;
+#endif
+        }
+    }
+    return ok;
+}
+}
+

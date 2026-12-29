@@ -1,0 +1,158 @@
+#include "NisseHTTP/Util.h"   // nvim-auto-include
+#include <stdexcept>   // nvim-auto-include
+
+namespace ThorsAnvil::Nisse::Client
+{
+
+ThorsAnvil::ThorsSocket::SSLctx ctx{ThorsAnvil::ThorsSocket::SSLMethodType::Client};
+
+NISSEMCP_HEADER_ONLY_INCLUDE
+ThorsAnvil::ThorsSocket::SocketInit ThorGet::getInit(URL const& url)
+{
+    int port;
+    if (url.protocol() == "http") {
+        port = 80;
+        if (url.port() != "") {
+            port = std::stoi(std::string{url.port()});
+        }
+        return ThorsAnvil::ThorsSocket::SocketInfo{url.host(), port};
+    }
+    if (url.protocol() == "https") {
+        port = 443;
+        if (url.port() != "") {
+            port = std::stoi(std::string{url.port()});
+        }
+        return ThorsAnvil::ThorsSocket::SSocketInfo{url.host(), port, ctx, ThorsAnvil::ThorsSocket::DeferAccept::No};
+    }
+    // Assume File.
+    throw std::runtime_error("Invalid protocol");
+}
+
+NISSEMCP_HEADER_ONLY_INCLUDE
+ThorGet::ThorGet(Version ver, Method method, URL const& url)
+    : socket{getInit(url)}
+    , sent{false}
+    , version{Version::Unknown}
+    , status{0}
+{
+    socket << method << " " << url << " " << ver << "\r\n"
+           << "Host: " << url.host() << "\r\n";
+}
+
+NISSEMCP_HEADER_ONLY_INCLUDE
+std::ostream& ThorGet::data(BodyEncoding bodyEncoding)
+{
+    sendHeaderIfNotSent(bodyEncoding);
+    output.addBuffer(HTTP::StreamBufOutput{socket, bodyEncoding});
+    return output;
+}
+
+NISSEMCP_HEADER_ONLY_INCLUDE
+ThorGet& ThorGet::addHeader(std::string_view header, std::string_view value)
+{
+    if (!sent) {
+        socket << header << ": "<< value << "\r\n";
+        return *this;
+    }
+    throw std::runtime_error("Headers are already sent");
+}
+
+NISSEMCP_HEADER_ONLY_INCLUDE
+void ThorGet::readFirstLine()
+{
+    std::string     firstLine;
+    std::getline(socket, firstLine);
+
+    auto headerBegin = firstLine.find_first_not_of(" ");
+    auto headerEnd   = firstLine.find_first_of(" ", headerBegin);
+
+    auto statusBegin = firstLine.find_first_not_of(" ", headerEnd);
+    auto stautsEnd   = firstLine.find_first_of(" ", statusBegin);
+
+    auto messageBegin= firstLine.find_first_not_of(" ", stautsEnd);
+    auto messageEnd  = std::size(firstLine);
+
+    std::string_view    headerField{std::begin(firstLine) + headerBegin, std::end(firstLine) + headerEnd};
+    std::string_view    statusField{std::begin(firstLine) + statusBegin, std::end(firstLine) + stautsEnd};
+    std::string_view    messageField{std::begin(firstLine) + messageBegin, std::end(firstLine) + messageEnd};
+
+    if (headerField == "HTTP/1.0") {
+        version  = Version::HTTP1_0;
+    }
+    if (headerField == "HTTP/1.1") {
+        version  = Version::HTTP1_1;
+    }
+    if (headerField == "HTTP/2") {
+        version  = Version::HTTP2;
+    }
+    if (headerField == "HTTP/3") {
+        version  = Version::HTTP3;
+    }
+    status = std::stoi(std::string{statusField});
+    message = messageField;
+}
+
+NISSEMCP_HEADER_ONLY_INCLUDE
+void ThorGet::readHeaders()
+{
+    std::string     headerLine;
+    while (std::getline(socket, headerLine)) {
+        if (headerLine.size() > 0 && headerLine.back() == '\r') {
+            headerLine.pop_back();
+        }
+        if (headerLine.empty()) {
+            break;
+        }
+        std::size_t       split  = std::min(std::size(headerLine), headerLine.find(':'));
+        std::string_view  header{std::begin(headerLine), std::begin(headerLine) + split};
+        std::string_view  value{split == std::size(headerLine) ? std::end(headerLine) : std::begin(headerLine) + split + 1, std::end(headerLine)};
+
+        headers.add(header, value);
+    }
+
+    std::vector<std::string> const& contentLength   = headers.getHeader("content-length");
+    std::vector<std::string> const& contentEncoding = headers.getHeader("transfer-encoding");
+    if (contentLength.size() == 0 && contentEncoding.size() == 0) {
+        input.addBuffer(HTTP::StreamBufInput{socket, 0L, [](std::ios_base::iostate){}});
+    }
+    else if (contentLength.size() != 1 && contentEncoding.size() != 1) {
+        throw std::runtime_error("Invalid Header: Content-Length");
+    }
+
+    if (contentLength.size() == 1) {
+        std::size_t size = std::stoi(contentLength[0]);
+        input.addBuffer(HTTP::StreamBufInput{socket, size, [](std::ios_base::iostate){}});
+    }
+    if (contentEncoding.size() == 1) {
+        if (contentEncoding[0] != "chunked") {
+            throw std::runtime_error("TODO Support other encoding types");
+        }
+        input.addBuffer(HTTP::StreamBufInput{socket, Encoding::Chunked, [](std::ios_base::iostate){}});
+    }
+}
+
+NISSEMCP_HEADER_ONLY_INCLUDE
+std::istream& ThorGet::body()
+{
+    sendHeaderIfNotSent(0L);
+    // This will force the output buffer to flush.
+    // And fill any remaining space in the "Content-Length"
+    output.addBuffer( StreamBufOutput{});
+    socket << std::flush;
+
+    readFirstLine();
+    readHeaders();
+    return input;
+}
+
+NISSEMCP_HEADER_ONLY_INCLUDE
+void ThorGet::sendHeaderIfNotSent(BodyEncoding bodyEncoding)
+{
+    if (!sent) {
+        socket << bodyEncoding  // includes the "\r\n"
+               << "\r\n";       // end of headers
+        sent = true;
+    }
+}
+}
+
