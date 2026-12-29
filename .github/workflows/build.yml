@@ -37,10 +37,11 @@ jobs:
             - run: env DISABLE_CONTROL_CODES=TRUE make
             - run: env DISABLE_CONTROL_CODES=TRUE make install
     Build_on_Linux:
-        runs-on:    ubuntu-22.04
+        runs-on:    ubuntu-24.04
         steps:
             - run: g++ --version
             - run: which g++
+            - run: sudo apt-get update
             - run: sudo apt-get install libsnappy-dev
             - run: sudo apt-get install libevent-dev
             - run: sudo apt-get install libsnappy-dev
