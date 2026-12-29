@@ -13,7 +13,7 @@ class FindAndModify: public MongoActionWriteInterfaceTrivialImpl<FindAndModify<F
 {
     friend class ThorsAnvil::Serialize::Traits<FindAndModify<F, U>>;
     std::string                     findAndModify;
-    std::string                     $db;
+    std::string                     db;
     F                               query;
     std::optional<U>                update;
     std::optional<bool>             remove;
@@ -32,7 +32,7 @@ class FindAndModify: public MongoActionWriteInterfaceTrivialImpl<FindAndModify<F
     public:
         FindAndModify(std::string_view collection, std::string_view db, FAModifyConfig const& config, F const& query, std::optional<U> const& update)
             : findAndModify(collection)
-            , $db(db)
+            , db(db)
             , query(query)
             , update(update)
             , remove(std::optional<bool>{})
@@ -50,7 +50,7 @@ class FindAndModify: public MongoActionWriteInterfaceTrivialImpl<FindAndModify<F
         {}
         FindAndModify(std::string_view collection, std::string_view db, FARemoveConfig const& config, F const& query)
             : findAndModify(collection)
-            , $db(db)
+            , db(db)
             , query(query)
             , update(std::optional<bool>{})
             , remove({true})
@@ -170,9 +170,9 @@ FAModifyResult<T> Collection::findAndUpdateOne(F const& search, std::tuple<U con
 }
 
 ThorsAnvil_Template_MakeOverride(2,
-                        ThorsAnvil::DB::Mongo::Action::FindAndModify, {"returnNew", "new"});
+                        ThorsAnvil::DB::Mongo::Action::FindAndModify,       {"db","$db"}, {"returnNew", "new"});
 ThorsAnvil_Template_MakeTrait(2,
-                        ThorsAnvil::DB::Mongo::Action::FindAndModify,       findAndModify, $db, query, update, remove, sort,
+                        ThorsAnvil::DB::Mongo::Action::FindAndModify,       findAndModify, db, query, update, remove, sort,
                                                                             returnNew, fields, upsert, bypassDocumentValidation,
                                                                             writeConcern, maxTimeMS, collation, hint, comment,
                                                                             let);

@@ -13,7 +13,7 @@ class Finder: public MongoActionWriteInterfaceTrivialImpl<Finder<T, F>>
 {
     friend class ThorsAnvil::Serialize::Traits<Finder<T, F>>;
     std::string_view                find;
-    std::string_view                $db;
+    std::string_view                db;
     std::optional<F>                filter;
     std::optional<Sort>             sort;
     std::optional<Projection>       projection;
@@ -40,7 +40,7 @@ class Finder: public MongoActionWriteInterfaceTrivialImpl<Finder<T, F>>
     public:
         Finder(std::string_view find, std::string_view db, FindConfig const& config, std::optional<F> filter)
             : find(find)
-            , $db(db)
+            , db(db)
             , filter(filter)
             , sort(config.getSort())
             , projection(config.getProjection())
@@ -122,9 +122,9 @@ FindRange<T> Collection::find(F const& search, FindConfig const& config)
 }
 
 ThorsAnvil_Template_MakeOverride(2,
-                        ThorsAnvil::DB::Mongo::Action::Finder,              {"minV", "min"}, {"maxV", "max"});
+                        ThorsAnvil::DB::Mongo::Action::Finder,              {"db", "$db"}, {"minV", "min"}, {"maxV", "max"});
 ThorsAnvil_Template_MakeTrait(2,
-                        ThorsAnvil::DB::Mongo::Action::Finder,              find, $db, filter, sort, projection, hint, skip, limit, batchSize,
+                        ThorsAnvil::DB::Mongo::Action::Finder,              find, db, filter, sort, projection, hint, skip, limit, batchSize,
                                                                             singleBatch, comment, maxTimeMS, readConcern, maxV, minV,
                                                                             returnKey, showRecordId, tailable, awaitData, noCursorTimeout,
                                                                             allowPartialResults, collation, allowDiskUse, let);

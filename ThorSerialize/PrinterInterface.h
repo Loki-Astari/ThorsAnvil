@@ -66,7 +66,13 @@ class PrinterInterface
 
         virtual void    addValue(bool)                  = 0;
 
-        virtual void    addValue(std::string_view const&) = 0;
+        // Allow string to be added in blocks from external resource
+        virtual std::size_t addStringSize(std::string_view s) {return s.size();}
+        virtual void    addStringOpen(std::size_t s)    = 0;
+        virtual void    addStringClose()                = 0;
+        virtual void    addStringBlock(std::string_view const&) = 0;
+                // Normal string handling.
+        virtual void    addValue(std::string_view const& s)         {addStringOpen(addStringSize(s));addStringBlock(s);addStringClose();}
 
         virtual void    addRawValue(std::string_view const&) = 0;
 

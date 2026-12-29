@@ -1,10 +1,11 @@
-#ifndef THORSANVIL_NISSE_NISSEHTTP_URL_H
-#define THORSANVIL_NISSE_NISSEHTTP_URL_H
+#ifndef THORSANVIL_NISSE_HTTP_URL_H
+#define THORSANVIL_NISSE_HTTP_URL_H
 
 #include "NisseHTTPConfig.h"
 #include <cstddef>
 #include <string>
 #include <string_view>
+#include <ostream>
 
 namespace ThorsAnvil::Nisse::HTTP
 {
@@ -34,6 +35,7 @@ class URL
     ViewPoint           pathRef;
     ViewPoint           queryRef;
     ViewPoint           hashRef;
+    ViewPoint           requestRef;
 
     public:
         URL()   {}
@@ -57,6 +59,12 @@ class URL
         std::string_view        query()     const {return queryRef.getView(hrefValue);}     // '?name=ryan',
         std::string_view        hash()      const {return hashRef.getView(hrefValue);}      // '#234'
 
+        friend std::ostream& operator<<(std::ostream& stream, URL const& data)
+        {
+            if (data.pathRef.len + data.queryRef.len == 0) {return stream << "/";}
+            return stream << data.pathname() << data.query();
+        }
+
         std::string_view        param(std::string_view param);  // parm('name') => 'ryan'
 
         void swap(URL& other) noexcept;
@@ -71,6 +79,7 @@ class URL
         ViewPoint findPath(std::string const& src);
         ViewPoint findQuery(std::string const& src);
         ViewPoint findHash(std::string const& src);
+        ViewPoint findRequest(std::string const& src);
 };
 
 }

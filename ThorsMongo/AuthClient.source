@@ -146,8 +146,8 @@ void OS::getOS/*Linux*/()
  * Passed in via the Client object.
  */
 THORS_MONGO_HEADER_ONLY_INCLUDE
-Application::Application(std::string const& application)
-    : name(application)
+Application::Application(std::string application)
+    : name(std::move(application))
 {}
 
 /*
@@ -156,8 +156,8 @@ Application::Application(std::string const& application)
  * It has not real meaning.
  */
 THORS_MONGO_HEADER_ONLY_INCLUDE
-Client::Client(std::string const& application, std::optional<std::string> const& platformInfo)
-    : application(application)
+Client::Client(std::string application, std::optional<std::string> const& platformInfo)
+    : application(std::move(application))
     , platform(platformInfo)
 {
     if (platform && platform.value() == "") {

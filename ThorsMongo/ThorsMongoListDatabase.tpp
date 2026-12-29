@@ -14,7 +14,7 @@ class ListDatabase: public MongoActionWriteInterfaceTrivialImpl<ListDatabase<F>>
     friend class ThorsAnvil::Serialize::Traits<ListDatabase<F>>;
 
     std::uint32_t                   listDatabases;
-    std::string                     $db = "admin";
+    std::string                     db = "admin";
     std::optional<F>                filter;
     std::optional<bool>             nameOnly;
     std::optional<bool>             authorizedCollections;
@@ -82,7 +82,9 @@ DBRange ThorsMongo::listDatabases(CommandConfig const& config)
 
 }
 
+ThorsAnvil_Template_MakeOverride(1,
+                        ThorsAnvil::DB::Mongo::Action::ListDatabase,    {"db", "$db"});
 ThorsAnvil_Template_MakeTrait(1,
-                        ThorsAnvil::DB::Mongo::Action::ListDatabase,    listDatabases, $db, filter,
+                        ThorsAnvil::DB::Mongo::Action::ListDatabase,    listDatabases, db, filter,
                                                                         nameOnly, authorizedCollections,
                                                                         comment);

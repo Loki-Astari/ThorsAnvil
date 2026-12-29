@@ -1,4 +1,4 @@
-#include "NisseServer.h"
+#include "Server.h"
 
 namespace TASock = ThorsAnvil::ThorsSocket;
 
@@ -6,10 +6,11 @@ namespace ThorsAnvil::Nisse::Server
 {
 
 NISSE_HEADER_ONLY_INCLUDE
-Context::Context(NisseServer& server, Yield& yield, int owner)
+Context::Context(Server& server, Yield& yield, int owner)
     : server{server}
     , yield{yield}
     , owner{owner}
+    , notify{nullptr}
 {}
 
 NISSE_HEADER_ONLY_INCLUDE
@@ -78,13 +79,13 @@ void Context::unregisterOwnedSocket(TASock::Socket& socket)
 }
 
 NISSE_HEADER_ONLY_INCLUDE
-void Context::registerSharedSocket(NisseServer& server, TASock::Socket& socket)
+void Context::registerSharedSocket(Server& server, TASock::Socket& socket)
 {
     server.eventHandler.addSharedFD(socket.socketId());
 }
 
 NISSE_HEADER_ONLY_INCLUDE
-void Context::unregisterSharedSocket(NisseServer& server, TASock::Socket& socket)
+void Context::unregisterSharedSocket(Server& server, TASock::Socket& socket)
 {
     server.eventHandler.remSharedFD(socket.socketId());
 }
@@ -120,7 +121,7 @@ AsyncStream::AsyncStream(TASock::SocketStream& stream, Context& context, EventTy
     // If this is a file i.e.: stream.getSocket().protocol() == "file" (cheating by checking for 'f')
     // Then we need to check if we can react to events on 'File' so check if that feature is enabled.
     if (stream.getSocket().protocol()[0] == 'f' && !context.isFeatureEnabled(Feature::FileReadWriteEvent)) {
-        ThorsLogError("ThorsAnvil::Nisse::Server::AsyncStream", "AsyncStream", "EPoll does not support events on non socket file descriptors");
+        ThorsLogAlert("ThorsAnvil::Nisse::Server::AsyncStream", "AsyncStream", "EPoll does not support events on non socket file descriptors");
         return;
     }
     context.registerOwnedSocketStream(stream, initialWait);
@@ -133,7 +134,7 @@ AsyncStream::~AsyncStream()
     // If this is a file i.e.: stream.getSocket().protocol() == "file" (cheating by checking for 'f')
     // Then we need to check if we can react to events on 'File' so check if that feature is enabled.
     if (stream.getSocket().protocol()[0] == 'f' && !context.isFeatureEnabled(Feature::FileReadWriteEvent)) {
-        ThorsLogError("ThorsAnvil::Nisse::Server::AsyncStream", "~AsyncStream", "EPoll does not support events on non socket file descriptors");
+        ThorsLogAlert("ThorsAnvil::Nisse::Server::AsyncStream", "~AsyncStream", "EPoll does not support events on non socket file descriptors");
         return;
     }
     context.unregisterOwnedSocketStream(stream);
@@ -155,7 +156,7 @@ AsyncSocket::~AsyncSocket()
 }
 
 NISSE_HEADER_ONLY_INCLUDE
-AsyncSharedSocket::AsyncSharedSocket(TASock::Socket& socket, NisseServer& server)
+AsyncSharedSocket::AsyncSharedSocket(TASock::Socket& socket, Server& server)
     : socket{socket}
     , server{server}
 {

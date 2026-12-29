@@ -158,7 +158,7 @@ struct WriteConcernError
 struct Signature                                    // Information about the cluster.
 {
     Signature()
-        : hash{0}
+        : hash{}
         , keyId{0}
     {}
 

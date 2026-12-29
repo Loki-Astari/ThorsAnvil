@@ -12,13 +12,13 @@ class KillCursors: public MongoActionWriteInterfaceTrivialImpl<KillCursors>
 {
     friend class ThorsAnvil::Serialize::Traits<KillCursors>;
     std::string                     killCursors;
-    std::string                     $db;
+    std::string                     db;
     std::vector<std::uint64_t>      cursors;
 
     public:
         KillCursors(std::string_view collection, std::string_view db, KillCursorConfig const& /*config*/, std::vector<std::uint64_t>&& cursors)
             : killCursors(collection)
-            , $db(db)
+            , db(db)
             , cursors(std::move(cursors))
         {}
 };
@@ -51,4 +51,5 @@ void ThorsMongo::killCursor(std::string_view dbName, std::string_view colName, s
 
 }
 
-ThorsAnvil_MakeTrait(   ThorsAnvil::DB::Mongo::Action::KillCursors,         killCursors, $db, cursors);
+ThorsAnvil_MakeTrait(   ThorsAnvil::DB::Mongo::Action::KillCursors,         killCursors, db, cursors);
+ThorsAnvil_MakeOverride(ThorsAnvil::DB::Mongo::Action::KillCursors,         {"db", "$db"});

@@ -68,7 +68,10 @@ class JsonPrinter: public PrinterInterface
 
         virtual void addValue(bool value)                   override;
 
-        virtual void addValue(std::string_view const& value)override;
+        virtual void addStringOpen(std::size_t size = 0)    override;
+        virtual void addStringClose()                       override;
+        virtual void addStringBlock(std::string_view const&)override;
+        using PrinterInterface::addValue;   // un-hide addValue(std::string_view) etc.
 
         virtual void addRawValue(std::string_view const& value)  override;
 

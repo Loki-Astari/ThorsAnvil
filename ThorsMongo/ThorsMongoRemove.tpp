@@ -17,7 +17,7 @@ class Remover: public MongoActionWriteInterfaceTrivialImpl<Remover<Container>>
     std::string_view                deleteA;        // This should be delete.
                                                     // But is a reserved word in C++
                                                     // Use: ThorsAnvil_Template_MakeOverride to fix
-    std::string_view                $db;
+    std::string_view                db;
     Cref<Container>                 deletes;
     std::optional<std::string>      comment;
     std::optional<Let>              let;
@@ -27,7 +27,7 @@ class Remover: public MongoActionWriteInterfaceTrivialImpl<Remover<Container>>
     public:
         Remover(std::string_view deleteA, std::string_view db, RemoveConfig const& config, Container const& deletes)
             : deleteA(deleteA)
-            , $db(db)
+            , db(db)
             , deletes(deletes)
             , comment(config.getComment())
             , let(config.getLet())
@@ -102,6 +102,6 @@ RemoveResult Collection::remove(Query<T> const& search, RemoveConfig const& conf
 
 
 ThorsAnvil_Template_MakeOverride(1,
-                        ThorsAnvil::DB::Mongo::Action::Remover,                 {"deleteA", "delete"});
+                        ThorsAnvil::DB::Mongo::Action::Remover,                 {"db", "$db"}, {"deleteA", "delete"});
 ThorsAnvil_Template_MakeTrait(1,
-                        ThorsAnvil::DB::Mongo::Action::Remover,                 deleteA, $db, deletes, comment, let, ordered, writeConcern, maxTimeMS);
+                        ThorsAnvil::DB::Mongo::Action::Remover,                 deleteA, db, deletes, comment, let, ordered, writeConcern, maxTimeMS);

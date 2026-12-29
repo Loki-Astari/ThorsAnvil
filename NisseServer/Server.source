@@ -7,32 +7,32 @@ namespace ThorsAnvil::Nisse::Server
 {
 
 NISSE_HEADER_ONLY_INCLUDE
-NisseServer::NisseServer(std::size_t workerCount)
+Server::Server(std::size_t workerCount)
     : jobQueue{workerCount}
     , store{}
     , eventHandler{jobQueue, store}
 {}
 
 NISSE_HEADER_ONLY_INCLUDE
-void NisseServer::run(std::function<void()>&& notice)
+void Server::run(std::function<void()>&& notice)
 {
     eventHandler.run(std::move(notice));
 }
 
 NISSE_HEADER_ONLY_INCLUDE
-void NisseServer::stopSoft()
+void Server::stopSoft()
 {
     eventHandler.stopSoft();
 }
 
 NISSE_HEADER_ONLY_INCLUDE
-void NisseServer::stopHard()
+void Server::stopHard()
 {
     eventHandler.stopHard();
 }
 
 NISSE_HEADER_ONLY_INCLUDE
-CoRoutine NisseServer::createStreamJob(StreamData& info)
+CoRoutine Server::createStreamJob(StreamData& info)
 {
     // Exceptions here will be caught
     // By the `EventHandler::addJob()` function.
@@ -45,7 +45,7 @@ CoRoutine NisseServer::createStreamJob(StreamData& info)
             // Set the socket to work asynchronously.
             TASock::Socket& streamSocket = info.stream.getSocket();
 
-            streamSocket.setReadYield([&yield, &server, &info, socketId]()
+            streamSocket.setReadYield([&yield, &server, &info, &context, socketId]()
             {
                 // If yield() throws we are unwinding the stack.
                 // This lambda is being called from deep inside the iostream but we want the
@@ -53,7 +53,10 @@ CoRoutine NisseServer::createStreamJob(StreamData& info)
                 // but if yield() does not throw put the exception mask back.
                 std::ios_base::iostate e = info.stream.exceptions();
                 info.stream.exceptions(std::ios::badbit);
-                yield({TaskYieldState::RestoreRead, socketId});
+                {
+                    ContextThreadNotifyYield    contextYield(context);
+                    yield({TaskYieldState::RestoreRead, socketId});
+                }
                 /*
                  * Entry at this point means that we have continued an existing calling that was waiting
                  * for data from the client. If you look at EventHandler::addJob() you will see that
@@ -64,7 +67,7 @@ CoRoutine NisseServer::createStreamJob(StreamData& info)
                 info.stream.exceptions(e);
                 return true;
             });
-            streamSocket.setWriteYield([&yield, &server, &info, socketId]()
+            streamSocket.setWriteYield([&yield, &server, &info, &context, socketId]()
             {
                 // If yield() throws we are unwinding the stack.
                 // This lambda is being called from deep inside the iostream but we want the
@@ -72,7 +75,10 @@ CoRoutine NisseServer::createStreamJob(StreamData& info)
                 // but if yield() does not throw put the exception mask back.
                 std::ios_base::iostate e = info.stream.exceptions();
                 info.stream.exceptions(std::ios::badbit);
-                yield({TaskYieldState::RestoreWrite, socketId});
+                {
+                    ContextThreadNotifyYield    contextYield(context);
+                    yield({TaskYieldState::RestoreWrite, socketId});
+                }
                 /*
                  * Entry at this point means that we have continued an existing calling that was waiting
                  * to send data to the client. If you look at EventHandler::addJob() you will see that
@@ -91,6 +97,11 @@ CoRoutine NisseServer::createStreamJob(StreamData& info)
             // See Store: StateUpdateCreateStream and StateUpdateCreateServer
             yield({TaskYieldState::WaitForMore, socketId});
 
+            // If we are tidying up the exit immediately.
+            if (info.finished) {
+                return;
+            }
+
             // On normal sockets this does nothing.
             // ON SSL we do the SSL handshake.
             streamSocket.deferInit();
@@ -98,7 +109,21 @@ CoRoutine NisseServer::createStreamJob(StreamData& info)
             PyntResult result = info.pynt->handleRequest(info.stream, context);
             while (result == PyntResult::More)
             {
-                yield({TaskYieldState::WaitForMore, socketId});
+                // This is a co-operative multi tasking environment.
+                // Yield here to give other requests an opportunity.
+                // See Store Restore Read request. This will re=shedule this task if there
+                // is still more data available on socketId automatically.
+                //
+                // Note: We are deliberately not using "ContextThreadNotifyYield" here.
+                // This is because a client may use "ContextThreadNotify" in the `handleRequest()`
+                // but it should be destroyed by the time we get back here so there is no
+                // need to yield in the context here.
+                yield({TaskYieldState::RestoreRead, socketId});
+
+                // If we are tidying up the exit immediately.
+                if (info.finished) {
+                    break;
+                }
                 result = info.pynt->handleRequest(info.stream, context);
             }
             // We are all done
@@ -109,7 +134,7 @@ CoRoutine NisseServer::createStreamJob(StreamData& info)
 }
 
 NISSE_HEADER_ONLY_INCLUDE
-CoRoutine NisseServer::createAcceptJob(ServerData& info)
+CoRoutine Server::createAcceptJob(ServerData& info)
 {
     // Exceptions here will be caught
     // By the `EventHandler::addJob()` function.
@@ -125,6 +150,11 @@ CoRoutine NisseServer::createAcceptJob(ServerData& info)
             // The next call will happen when there is data available on the file descriptor.
             yield({TaskYieldState::WaitForMore, socketId});
 
+            // If we are tidying up the exit immediately.
+            if (info.finished) {
+                return;
+            }
+
             while (true)
             {
                 TASock::Socket     accept = info.server.accept(TASock::Blocking::No, TASock::DeferAccept::Yes);
@@ -136,6 +166,11 @@ CoRoutine NisseServer::createAcceptJob(ServerData& info)
                     eventHandler.add(TASock::SocketStream{std::move(accept)}, [&](StreamData& info){return createStreamJob(info);}, *info.pynt);
                 }
                 yield({TaskYieldState::WaitForMore, socketId});
+
+                // If we are tidying up the exit immediately.
+                if (info.finished) {
+                    break;
+                }
             }
             // We are all done
             // So indicate that we should tidy up state.
@@ -145,7 +180,7 @@ CoRoutine NisseServer::createAcceptJob(ServerData& info)
 }
 
 NISSE_HEADER_ONLY_INCLUDE
-void NisseServer::listen(TASock::ServerInit&& listenerInit, Pynt& pynt)
+void Server::listen(TASock::ServerInit&& listenerInit, Pynt& pynt)
 {
     TASock::Server  server{std::move(listenerInit), TASock::Blocking::No};
 

@@ -1,5 +1,5 @@
-#ifndef THORSANVIL_NISSE_NISSEHTTP_HEADER_REQUEST_H
-#define THORSANVIL_NISSE_NISSEHTTP_HEADER_REQUEST_H
+#ifndef THORSANVIL_NISSE_HTTP_HEADER_REQUEST_H
+#define THORSANVIL_NISSE_HTTP_HEADER_REQUEST_H
 
 #include "NisseHTTPConfig.h"
 #include <ostream>
@@ -11,9 +11,23 @@
 namespace ThorsAnvil::Nisse::HTTP
 {
 
+struct CaseInsensitiveCompare
+{
+    bool operator()(const std::string& lhs, const std::string& rhs) const
+    {
+        return std::lexicographical_compare(
+            std::begin(lhs), std::end(lhs),
+            std::begin(rhs), std::end(rhs),
+            [](unsigned char lhs, unsigned char rhs) {
+                return std::tolower(lhs) < std::tolower(rhs);
+            }
+        );
+    }
+};
+
 class HeaderRequest
 {
-    using HeaderMap = std::map<std::string, std::vector<std::string>>;
+    using HeaderMap = std::map<std::string, std::vector<std::string>, CaseInsensitiveCompare>;
     using CIterator = HeaderMap::const_iterator;
 
     HeaderMap   headers;

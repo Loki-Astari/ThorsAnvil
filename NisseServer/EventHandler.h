@@ -1,5 +1,5 @@
-#ifndef THORSANVIL_NISSE_EVENT_HANDLER_H
-#define THORSANVIL_NISSE_EVENT_HANDLER_H
+#ifndef THORSANVIL_NISSE_SERVER_EVENT_HANDLER_H
+#define THORSANVIL_NISSE_SERVER_EVENT_HANDLER_H
 
 /*
  * A thin wrapper on libEvent to C++ it.
@@ -84,7 +84,7 @@ class EventHandler
         void stopHard();
         void add(TASock::Server&& stream, ServerCreator&& creator, Pynt& pynt);
         void add(TASock::SocketStream&& stream, StreamCreator&& creator, Pynt& pynt);
-        int  addTimer(int microseconds, TimerAction& action);
+        int  addTimer(std::size_t microseconds, TimerAction& action);
         void addOwnedFD(int fd, int owner, EventType initialWait);
 
         void remOwnedFD(int fd);

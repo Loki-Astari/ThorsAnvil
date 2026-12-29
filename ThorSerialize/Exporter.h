@@ -13,7 +13,6 @@
 #include <concepts>
 #include <string>
 #include <ostream>
-#include <ranges>
 #include <functional>
 #include <exception>
 #include <utility>
@@ -101,62 +100,6 @@ class Exporter: public ExporterBase<Format, Config, ConfigStore>
         {
             Serializer                  serializer(printer);
             serializer.print(value);
-        }
-};
-
-template<typename Format, std::ranges::range R, typename Config = PrinterConfig, typename ConfigStore = std::reference_wrapper<const Config>>
-class ExporterRange: public ExporterBase<Format, Config, ConfigStore>
-{
-    R const&        range;
-    public:
-        ExporterRange(R const& range, Config const& config)
-            : ExporterBase<Format, Config, ConfigStore>(config)
-            , range(range)
-        {}
-        virtual void doInserter(PrinterInterface& printer) const override
-        {
-            Serializer          serializer(printer);
-            //printer.openDoc();
-            printer.openArray(0);
-            for (auto const& item: range) {
-                serializer.print(item);
-            }
-            printer.closeArray();
-            //printer.closeDoc();
-        }
-};
-
-template<typename Format, std::ranges::sized_range R>
-requires (Traits<R>::type == TraitType::Invalid)
-class ExporterRangeBson: public ExporterBase<Format, BsonPrinterConfig, BsonPrinterConfig>
-{
-    R const&        range;
-    public:
-        ExporterRangeBson(R const& range, BsonPrinterConfig const& config)
-            : ExporterBase<Format, BsonPrinterConfig, BsonPrinterConfig>(config)
-            , range(range)
-        {}
-        virtual void doInserter(PrinterInterface& printer) const override
-        {
-            printer.openDoc();
-
-            std::size_t size = printer.getSizeArray(std::size(range));
-            using VT = std::ranges::range_value_t<R>;
-            printer.pushLevel(false);
-            for (auto const& val: range) {
-                size += Traits<std::remove_cv_t<VT>>::getPrintSize(printer, val, false);
-            }
-            printer.popLevel();
-
-
-            Serializer          serializer(printer);
-            printer.openArray(size);
-            for (auto const& val: range) {
-                serializer.print(val);
-            }
-            printer.closeArray();
-            printer.closeDoc();
-            printer.finalizePrint();
         }
 };
 

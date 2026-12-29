@@ -2,6 +2,7 @@
 #include <map>
 #include <fcntl.h>
 #include <string.h>
+#include <errno.h>
 
 #ifdef __WINNT__
 #include <process.h>
@@ -38,6 +39,28 @@ THORS_SOCKET_HEADER_ONLY_INCLUDE
 int thorShutdownSocket(SOCKET fd)
 {
     return ::shutdown(fd, SD_SEND);
+}
+
+// Child processes (see ConnectionExecutable) are not supported on Windows.
+THORS_SOCKET_HEADER_ONLY_INCLUDE
+int thorFork()
+{
+    errno = ENOSYS;
+    return -1;
+}
+
+THORS_SOCKET_HEADER_ONLY_INCLUDE
+int thorKill(int /*procId*/)
+{
+    errno = ENOSYS;
+    return -1;
+}
+
+THORS_SOCKET_HEADER_ONLY_INCLUDE
+int thorWaitPid(int /*procId*/, int* /*status*/)
+{
+    errno = ENOSYS;
+    return -1;
 }
 
 THORS_SOCKET_HEADER_ONLY_INCLUDE
@@ -111,6 +134,24 @@ THORS_SOCKET_HEADER_ONLY_INCLUDE
 int thorShutdownSocket(int fd)
 {
     return ::shutdown(fd, SHUT_WR);
+}
+
+THORS_SOCKET_HEADER_ONLY_INCLUDE
+int thorFork()
+{
+    return ::fork();
+}
+
+THORS_SOCKET_HEADER_ONLY_INCLUDE
+int thorKill(int procId)
+{
+    return ::kill(procId, SIGKILL);
+}
+
+THORS_SOCKET_HEADER_ONLY_INCLUDE
+int thorWaitPid(int procId, int* status)
+{
+    return ::waitpid(procId, status, 0);
 }
 
 #endif

@@ -37,9 +37,9 @@ void ParserInterface::pushBackToken(ParserToken token)
 }
 
 THORS_SERIALIZER_HEADER_ONLY_INCLUDE
-void ParserInterface::ignoreValue()
+void ParserInterface::ignoreValue(bool overrideStrict)
 {
-    if (config.parseStrictness != ParseType::Weak)
+    if (!overrideStrict && config.parseStrictness != ParseType::Weak)
     {
         ThorsLogAndThrowError(std::runtime_error,
                               "ThorsAnvil::Serialize::ParserInterface",

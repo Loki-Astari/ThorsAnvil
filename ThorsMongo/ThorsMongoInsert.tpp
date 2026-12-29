@@ -46,7 +46,7 @@ class Inserter: public MongoActionWriteInterface
 {
     // Streamed.
     std::string_view                insert;
-    std::string_view                $db;
+    std::string_view                db;
     Cref<Container>                 documents;
     std::optional<bool>             ordered;
     std::optional<std::uint32_t>    maxTimeMS;
@@ -61,7 +61,7 @@ class Inserter: public MongoActionWriteInterface
     public:
         Inserter(std::string_view insert, std::string_view db, InsertConfig const& config, Container const& documents, InsertResult& result)
             : insert(insert)
-            , $db(db)
+            , db(db)
             , documents(documents)
             , ordered(config.getOrdered())
             , maxTimeMS(config.getMaxTimeMS())
@@ -158,5 +158,7 @@ InsertResult Collection::insert(std::tuple<T...> const& data, InsertConfig const
 
 }
 
+ThorsAnvil_Template_MakeOverride(1,
+                            ThorsAnvil::DB::Mongo::Action::Inserter,            {"db", "$db"});
 ThorsAnvil_Template_MakeTrait(1,
-                            ThorsAnvil::DB::Mongo::Action::Inserter,            insert, $db, documents, ordered, maxTimeMS, writeConcern, bypassDocumentValidation, comment);
+                            ThorsAnvil::DB::Mongo::Action::Inserter,            insert, db, documents, ordered, maxTimeMS, writeConcern, bypassDocumentValidation, comment);

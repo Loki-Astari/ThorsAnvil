@@ -243,15 +243,32 @@ struct PrinterSize
 };
 
 THORS_SERIALIZER_HEADER_ONLY_INCLUDE
-void BsonPrinter::writeString(std::string_view const& value)
+std::size_t BsonPrinter::writeStringSize(std::string_view const& value)
 {
     PrinterSize     sizer;
     escapeString(sizer, value);
-
-    writeKey('\x02', 4 + sizer.size + 1);
-    writeSize<4, std::int32_t>(sizer.size + 1);
-    escapeString(*this, value);
+    return sizer.size;
+}
+THORS_SERIALIZER_HEADER_ONLY_INCLUDE
+void BsonPrinter::writeStringOpen(std::size_t size)
+{
+    writeGoodState = true;
+    writeKey('\x02', 4 + size + 1);
+    writeSize<4, std::int32_t>(size + 1);
+}
+THORS_SERIALIZER_HEADER_ONLY_INCLUDE
+void BsonPrinter::writeStringClose()
+{
     write("", 1);
+}
+THORS_SERIALIZER_HEADER_ONLY_INCLUDE
+void BsonPrinter::writeStringBlock(std::string_view const& value)
+{
+    if (!writeGoodState) {
+        throw std::runtime_error("BSON does not support multi block strings");
+    }
+    escapeString(*this, value);
+    writeGoodState = false;
 }
 
 THORS_SERIALIZER_HEADER_ONLY_INCLUDE

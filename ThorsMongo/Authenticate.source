@@ -22,7 +22,7 @@ Auth::HandShake::HandShake(std::string const& username, std::string const& db, A
     //: isMaster(true)
     : hello(1)
     , saslSupportedMechs(db + "." + username)
-    , $db(db)
+    , db(db)
     // TODO What should this be?
     , hostInfo("BatCave.local:27017")
     , client(client)

@@ -135,24 +135,23 @@ namespace ThorsAnvil::DB::Mongo::Auth::ScramSha256
  * trvial to serialize into BSON (using ThorsSerializer).
  */
 THORS_MONGO_HEADER_ONLY_INCLUDE
-AuthInit::AuthInit(std::string const& db, std::string const& mechanism, std::string&& payload)
+AuthInit::AuthInit(std::string db, std::string mechanism, std::string&& payload)
     : saslStart(1)
-    , mechanism(mechanism)
-    , $db(db)
-    , payload(0, std::move(payload))
+    , mechanism(std::move(mechanism))
+    , db(std::move(db))
+    , payload(std::move(payload))
 {}
 
 THORS_MONGO_HEADER_ONLY_INCLUDE
-AuthCont::AuthCont(std::int32_t convId, std::string const& db, std::string&& payload)
+AuthCont::AuthCont(std::int32_t convId, std::string db, std::string&& payload)
     : saslContinue(1)
     , conversationId(convId)
-    , $db(db)
-    , payload(0, std::move(payload))
+    , db(std::move(db))
+    , payload(std::move(payload))
 {}
 
 THORS_MONGO_HEADER_ONLY_INCLUDE
 AuthReply::AuthReply()
-    : payload(0)
 {}
 }
 

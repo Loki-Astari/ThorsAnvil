@@ -14,7 +14,7 @@ class RenameCollection: public MongoActionWriteInterfaceTrivialImpl<RenameCollec
 
     std::string                     renameCollection;
     std::string                     to;
-    std::string                     $db = "admin";
+    std::string                     db = "admin";
     std::optional<bool>             dropTarget;
     std::optional<WriteConcern>     writeConcern;
     std::optional<std::string>      comment;
@@ -34,14 +34,14 @@ class DropCollection: public MongoActionWriteInterfaceTrivialImpl<DropCollection
     friend class ThorsAnvil::Serialize::Traits<DropCollection>;
 
     std::string                     drop;
-    std::string                     $db;
+    std::string                     db;
     std::optional<WriteConcern>     writeConcern;
     std::optional<std::string>      comment;
 
     public:
         DropCollection(DropCollectionConfig const& config, std::string_view dbName, std::string_view colName)
             : drop(colName)
-            , $db(dbName)
+            , db(dbName)
             , writeConcern(config.getWriteConcern())
             , comment(config.getComment())
         {}
@@ -52,7 +52,7 @@ class CreateCollection: public MongoActionWriteInterfaceTrivialImpl<CreateCollec
     friend class ThorsAnvil::Serialize::Traits<CreateCollection>;
 
     std::string                     create;
-    std::string                     $db;
+    std::string                     db;
     std::optional<bool>             capped;
     // timeSeries:                     TODO
     std::optional<std::uint32_t>    expireAfterSeconds;
@@ -73,7 +73,7 @@ class CreateCollection: public MongoActionWriteInterfaceTrivialImpl<CreateCollec
     public:
         CreateCollection(CreateCollectionConfig const& config, std::string_view dbName, std::string_view colName)
             : create(colName)
-            , $db(dbName)
+            , db(dbName)
             , capped(config.getCapped())
             , expireAfterSeconds(config.getExpireAfterSeconds())
             , size(config.getSize())
@@ -159,12 +159,14 @@ AdminResult  DB::createCollection(std::string colName, CreateCollectionConfig co
 
 }
 
-ThorsAnvil_MakeTrait(   ThorsAnvil::DB::Mongo::Action::RenameCollection,renameCollection, to, $db,
+ThorsAnvil_MakeTrait(   ThorsAnvil::DB::Mongo::Action::RenameCollection,renameCollection, to, db,
                                                                         dropTarget, writeConcern,
                                                                         comment);
-ThorsAnvil_MakeTrait(   ThorsAnvil::DB::Mongo::Action::DropCollection,  drop, $db,
+ThorsAnvil_MakeOverride(ThorsAnvil::DB::Mongo::Action::RenameCollection,{"db", "$db"});
+
+ThorsAnvil_MakeTrait(   ThorsAnvil::DB::Mongo::Action::DropCollection,  drop, db,
                                                                         writeConcern, comment);
-ThorsAnvil_MakeOverride(ThorsAnvil::DB::Mongo::Action::CreateCollection,{"maxSize", "max"});
-ThorsAnvil_MakeTrait(   ThorsAnvil::DB::Mongo::Action::CreateCollection,create, $db, capped, expireAfterSeconds,
-                                                                        size, maxSize, validationLevel,
-                                                                        collation, writeConcern, comment);
+ThorsAnvil_MakeOverride(ThorsAnvil::DB::Mongo::Action::DropCollection,  {"db", "$db"});
+
+ThorsAnvil_MakeOverride(ThorsAnvil::DB::Mongo::Action::CreateCollection, {"db", "$db"}, {"maxSize", "max"});
+ThorsAnvil_MakeTrait(   ThorsAnvil::DB::Mongo::Action::CreateCollection, create, db, capped, expireAfterSeconds, size, maxSize, validationLevel, collation, writeConcern, comment);

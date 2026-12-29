@@ -14,7 +14,7 @@ class GetMore: public MongoActionWriteInterfaceTrivialImpl<GetMore<T>>
     friend class ThorsAnvil::Serialize::Traits<GetMore<T>>;
     std::uint64_t                   getMore;
     std::string                     collection;
-    std::string                     $db;
+    std::string                     db;
     std::optional<std::uint32_t>    batchSize;
     std::optional<std::uint32_t>    maxTimeMS;
     std::optional<std::string>      comment;
@@ -23,7 +23,7 @@ class GetMore: public MongoActionWriteInterfaceTrivialImpl<GetMore<T>>
         GetMore(std::string_view collection, std::string_view db, GetMoreConfig const& config, std::uint64_t cursorId)
             : getMore(cursorId)
             , collection(collection)
-            , $db(db)
+            , db(db)
             , batchSize(config.getBatchSize())
             , maxTimeMS(config.getMaxTimeMS())
             , comment(config.getComment())
@@ -63,5 +63,7 @@ void ThorsMongo::getMore(CursorData<T>& findResult, std::string_view dbName, std
 
 }
 
+ThorsAnvil_Template_MakeOverride(1,
+                        ThorsAnvil::DB::Mongo::Action::GetMore,          {"db", "$db"});
 ThorsAnvil_Template_MakeTrait(1,
-                        ThorsAnvil::DB::Mongo::Action::GetMore,          getMore, collection, $db, batchSize, maxTimeMS, comment);
+                        ThorsAnvil::DB::Mongo::Action::GetMore,          getMore, collection, db, batchSize, maxTimeMS, comment);

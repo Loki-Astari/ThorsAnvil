@@ -115,18 +115,22 @@ struct PeekNextNonSpaceValue
         char value = -1;
         if ((*input) >> value) {
             checkAction(*input, value);
+            return value;
         }
-        return value;
+        return -1;
     }
     int operator()(StringInput& input) const
     {
         char value = -1;
         if (input.readValue(value)) {
             checkAction(input, value);
+            return value;
         }
-        return value;
+        return -1;
     }
 };
+
+enum class ValueType {Error, Null, Bool, String, Number};
 
 class ParserInterface
 {
@@ -156,6 +160,8 @@ class ParserInterface
         virtual void    ignoreDataMap(bool)             {}
         virtual void    ignoreDataArray(bool)           {}
 
+        virtual ValueType peekType() const               = 0;
+
         virtual void    getValue(short int&)             = 0;
         virtual void    getValue(int&)                   = 0;
         virtual void    getValue(long int&)              = 0;
@@ -178,14 +184,14 @@ class ParserInterface
 
         virtual std::string_view getRawValue()           = 0;
 
-        void    ignoreValue();
+        void    ignoreValue(bool overrideStrict = false);
 
         bool            read(char* dst, std::size_t size)
         {
             struct Read
             {
                 bool operator()(std::istream* input, char* dst, std::size_t size)    const {return static_cast<bool>(input->read(dst, size));}
-                bool operator()(StringInput& input, char* dst, std::size_t size)     const {return input.read(dst, size);}
+                bool operator()(StringInput& input, char* dst, std::size_t size)     const {input.read(dst, size);return input.getLastReadCount() == size;}
             };
             using Dst   = std::variant<char*>;
             using Size  = std::variant<std::size_t>;
@@ -293,6 +299,15 @@ class ParserInterface
                 void operator()(StringInput& input)     const {input.setFail();}
             };
             std::visit(SetFail{}, input);
+        }
+        void setEOF()
+        {
+            struct SetEOF
+            {
+                void operator()(std::istream* input)    const {input->setstate(std::ios::eofbit);}
+                void operator()(StringInput& input)     const {input.setEOF();}
+            };
+            std::visit(SetEOF{}, input);
         }
         template<typename T>
         requires std::integral<T>

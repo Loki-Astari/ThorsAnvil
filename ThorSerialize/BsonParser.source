@@ -7,7 +7,9 @@ namespace ThorsAnvil::Serialize
 {
 
 
+#ifdef DEBUG
 char const* getTokenTypeAsString(ParserToken result);
+#endif
 
 THORS_SERIALIZER_HEADER_ONLY_INCLUDE
 BsonParser::BsonParser(std::istream& stream, BsonParserConfig const& config)
@@ -55,9 +57,19 @@ ParserToken BsonParser::getNextToken()
                 case BsonContainer::Array:  nextToken = ParserToken::ArrayStart;break;
                 case BsonContainer::Value:
                 {
+                    std::int32_t    size = readSize<4, std::int32_t>();
+                    if (size == -1) {
+                        if (currentContainer.size() == 1) {
+                            nextToken = ParserToken::OKEndOfInput;
+                            currentContainer.pop_back();
+                        }
+                        else {
+                            nextToken = ParserToken::Error;
+                        }
+                        break;
+                    }
                     nextToken = ParserToken::Key;
                     currentContainer.emplace_back(BsonContainer::Value);
-                    std::int32_t    size = readSize<4, std::int32_t>();
                     dataSize.emplace_back(size);
                     dataLeft.emplace_back(size);
                     dataLeft.back() -= 4;
@@ -79,6 +91,14 @@ ParserToken BsonParser::getNextToken()
         case ParserToken::ArrayStart:
         {
             std::int32_t    size = readSize<4, std::int32_t>();
+            if (size == -1) {
+                result = ParserToken::Error;
+                if (currentContainer.size() == 1) {
+                    result = ParserToken::OKEndOfInput;
+                    nextToken = ParserToken::DocEnd;
+                }
+                break;
+            }
             dataSize.emplace_back(size);
             dataLeft.emplace_back(size);
             dataLeft.back() -= 4;
@@ -140,6 +160,11 @@ ParserToken BsonParser::getNextToken()
             skipOverValue = true;
             break;
         }
+        case ParserToken::OKEndOfInput:
+        {
+            nextToken = ParserToken::DocEnd;
+            break;
+        }
         default:
         {
             ThorsLogAndThrowError(std::runtime_error,
@@ -148,10 +173,13 @@ ParserToken BsonParser::getNextToken()
                                   "Invalid state reached in switch");
         }
     }
+#ifdef DEBUG
     ThorsLogTrack("ThorsAnvil::Serialize::BsonParser", "getNextToken", getTokenTypeAsString(result));
+#endif
     return result;
 }
 
+#ifdef DEBUG
 THORS_SERIALIZER_HEADER_ONLY_INCLUDE
 char const* getTokenTypeAsString(ParserToken result)
 {
@@ -166,10 +194,12 @@ char const* getTokenTypeAsString(ParserToken result)
         case ParserToken::ArrayEnd:  return "ArrayEnd";
         case ParserToken::Key:       return "Key";
         case ParserToken::Value:     return "Value";
+        case ParserToken::OKEndOfInput: return "EndOfInput";
         default:
             return "Unknown TYPE: SHOULD NOT HAPPEN";
     }
 }
+#endif
 
 THORS_SERIALIZER_HEADER_ONLY_INCLUDE
 void BsonParser::ignoreDataMap(bool begin)
@@ -234,22 +264,22 @@ void BsonParser::ignoreDataValue()
                     -1:   => Min Key        Not supported (don't understand use case)
                     127:  => Max Key        Not supported (don't understand use case)
         */
-        case '\x01':    ignore(8);   dataLeft.back() -= 8;   ThorsLogDebug("ThorsAnvil::Serialize::BsonParser", "ignoreDataValue", "Double-64");   break;
-        case '\x13':    ignore(16);  dataLeft.back() -= 16;  ThorsLogDebug("ThorsAnvil::Serialize::BsonParser", "ignoreDataValue", "Double-128");  break;
-        case '\x10':    ignore(4);   dataLeft.back() -= 4;   ThorsLogDebug("ThorsAnvil::Serialize::BsonParser", "ignoreDataValue", "Int-32");      break;
-        case '\x12':    ignore(8);   dataLeft.back() -= 8;   ThorsLogDebug("ThorsAnvil::Serialize::BsonParser", "ignoreDataValue", "Int-64");      break;
-        case '\x07':    ignore(12);  dataLeft.back() -= 12;  ThorsLogDebug("ThorsAnvil::Serialize::BsonParser", "ignoreDataValue", "Obj-ID");      break;
-        case '\x08':    ignore(1);   dataLeft.back() -= 1;   ThorsLogDebug("ThorsAnvil::Serialize::BsonParser", "ignoreDataValue", "Bool");        break;
-        case '\x09':    ignore(8);   dataLeft.back() -= 8;   ThorsLogDebug("ThorsAnvil::Serialize::BsonParser", "ignoreDataValue", "UTC DateTime");break;
-        case '\x11':    ignore(8);   dataLeft.back() -= 8;   ThorsLogDebug("ThorsAnvil::Serialize::BsonParser", "ignoreDataValue", "TimeStamp");   break;
-        case '\x0A':                                         ThorsLogDebug("ThorsAnvil::Serialize::BsonParser", "ignoreDataValue", "NULL");        break;
+        case '\x01':    ignore(8);   dataLeft.back() -= 8;   ThorsLogNotice("ThorsAnvil::Serialize::BsonParser", "ignoreDataValue", "Double-64");   break;
+        case '\x13':    ignore(16);  dataLeft.back() -= 16;  ThorsLogNotice("ThorsAnvil::Serialize::BsonParser", "ignoreDataValue", "Double-128");  break;
+        case '\x10':    ignore(4);   dataLeft.back() -= 4;   ThorsLogNotice("ThorsAnvil::Serialize::BsonParser", "ignoreDataValue", "Int-32");      break;
+        case '\x12':    ignore(8);   dataLeft.back() -= 8;   ThorsLogNotice("ThorsAnvil::Serialize::BsonParser", "ignoreDataValue", "Int-64");      break;
+        case '\x07':    ignore(12);  dataLeft.back() -= 12;  ThorsLogNotice("ThorsAnvil::Serialize::BsonParser", "ignoreDataValue", "Obj-ID");      break;
+        case '\x08':    ignore(1);   dataLeft.back() -= 1;   ThorsLogNotice("ThorsAnvil::Serialize::BsonParser", "ignoreDataValue", "Bool");        break;
+        case '\x09':    ignore(8);   dataLeft.back() -= 8;   ThorsLogNotice("ThorsAnvil::Serialize::BsonParser", "ignoreDataValue", "UTC DateTime");break;
+        case '\x11':    ignore(8);   dataLeft.back() -= 8;   ThorsLogNotice("ThorsAnvil::Serialize::BsonParser", "ignoreDataValue", "TimeStamp");   break;
+        case '\x0A':                                         ThorsLogNotice("ThorsAnvil::Serialize::BsonParser", "ignoreDataValue", "NULL");        break;
         case '\x02':
         {
             std::int32_t size;
             read(reinterpret_cast<char*>(&size), sizeof(size));
             ignore(size);
             dataLeft.back() -= (size + 4);
-            ThorsLogDebug("ThorsAnvil::Serialize::BsonParser", "ignoreDataValue", "String");
+            ThorsLogNotice("ThorsAnvil::Serialize::BsonParser", "ignoreDataValue", "String");
             break;
         }
         case '\x05':
@@ -258,7 +288,7 @@ void BsonParser::ignoreDataValue()
             read(reinterpret_cast<char*>(&size), sizeof(size));
             ignore(size + 1);
             dataLeft.back() -= (size + 5);
-            ThorsLogDebug("ThorsAnvil::Serialize::BsonParser", "ignoreDataValue", "Binary");
+            ThorsLogNotice("ThorsAnvil::Serialize::BsonParser", "ignoreDataValue", "Binary");
             break;
         }
         default:
@@ -316,7 +346,7 @@ void BsonParser::readEndOfContainer()
 THORS_SERIALIZER_HEADER_ONLY_INCLUDE
 void BsonParser::readKey()
 {
-    if (read(&nextType, 1) && readTo(nextKey, '\0'))
+    if (read(&nextType, 1) && nextType != 0 && readTo(nextKey, '\0'))
     {
         ThorsLogTrack("ThorsAnvil::Serialize::BsonParser", "readKey", "Key: ", nextKey);
         dataLeft.back() -= (1 + nextKey.size() + 1);

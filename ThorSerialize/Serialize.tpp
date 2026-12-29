@@ -127,8 +127,8 @@ struct HeedAllValues
         {
             ThorsLogAndThrowError(std::runtime_error,
                                   "ThorsAnvil::Serialize::HeedAllValues",
-                                  "checkAMember"
-                                  "Did not fine: ", member.first);
+                                  "checkAMember",
+                                  "Did not find: ", member.first);
         }
         return 0;
     }
@@ -145,6 +145,10 @@ struct HeedAllValues
     {
         checkEachMember(membersFound, args, std::index_sequence_for<Args...>{});
     }
+
+    template<typename Action>
+    void checkMemberFound(KeyStore const&, Action const&)
+    {}
 
     void operator()(KeyStore const& membersFound)
     {
@@ -166,6 +170,11 @@ struct HeedAllValues<Parents<P...>>
     }
 };
 
+template<typename V>
+struct HeedAllValues<std::vector<std::pair<std::string, V>>>
+{
+    void operator()(KeyStore const& /*members*/) {}
+};
 template<typename K, typename V>
 struct HeedAllValues<std::map<K, V>>
 {
@@ -193,6 +202,27 @@ struct HeedAllValues<std::unordered_multimap<K, V>>
  * The default Block is a mapping of "Map" to "Object"
  * We expect an OpenMap followed by a set of Key/Value pairs followed by CloseMap
  */
+template<typename T>
+struct BuildArryInfo
+{
+    void operator()(std::vector<std::string_view>& /*arrayInfo*/, T const& /*memberExtractor*/){}
+};
+
+template<typename... T>
+struct BuildArryInfo<std::tuple<T...>>
+{
+    template<std::size_t... I>
+    void buildArrayInfoIndex(std::vector<std::string_view>& arrayInfo, std::tuple<T...> const& members, std::index_sequence<I...> const&)
+    {
+        (arrayInfo.emplace_back(std::get<I>(members).first), ...);
+    }
+
+    void operator()(std::vector<std::string_view>& arrayInfo, std::tuple<T...> const& members)
+    {
+        buildArrayInfoIndex(arrayInfo, members, std::make_index_sequence<sizeof...(T)>{});
+    }
+};
+
 template<TraitType traitType, typename T>
 class DeSerializationForBlock
 {
@@ -203,21 +233,43 @@ class DeSerializationForBlock
     DeSerializer&    parent;
     ParserInterface& parser;
     std::string      key;
+    bool             inputArray;
+    std::vector<std::string_view>  arrayInfo;
+    std::size_t      nextIndex;
+    bool             base;
+
     public:
-        DeSerializationForBlock(DeSerializer& parent, ParserInterface& parser)
+        DeSerializationForBlock(DeSerializer& parent, ParserInterface& parser, bool baseInit = false)
             : parent(parent)
             , parser(parser)
+            , inputArray{false}
+            , nextIndex{0}
+            , base{baseInit}
         {
             ParserToken    tokenType = parser.getToken();
 
-            if (tokenType != ParserToken::MapStart)
-            {
-                ThorsLogAndThrowError(std::runtime_error,
-                                      "ThorsAnvil::Serialize::DeSerializationForBlock<Map>",
-                                      "DeSerializationForBlock",
-                                      "Invalid Object Start: Token ", static_cast<int>(tokenType));
+            if (base && tokenType == ParserToken::OKEndOfInput) {
+                base = false;
+                return;
             }
+
+            if (tokenType == ParserToken::MapStart) {
+                return;
+            }
+            if (tokenType == ParserToken::ArrayStart) {
+                 inputArray = true;
+                 BuildArryInfo<typename Traits<T>::Members>  builder;
+                 builder(arrayInfo, Traits<T>::getMembers());
+                 //buildArryInfo(std::make_index_sequence<std::tuple_size<typename Traits<T>::Members>::value>{});
+                 return;
+            }
+            ThorsLogAndThrowError(std::runtime_error,
+                                  "ThorsAnvil::Serialize::DeSerializationForBlock<Map>",
+                                  "DeSerializationForBlock",
+                                  "Invalid Object Start: Token ", static_cast<int>(tokenType));
         }
+
+        bool getBase() const {return base;}
 
         void scanObject(T& object)
         {
@@ -226,7 +278,7 @@ class DeSerializationForBlock
             {
                 if (!parent.scanObjectMembers(key, object))
                 {
-                    ThorsLogNote("DeSerializationForBlock", "scanObject", "Ignoring field: ", key);
+                    ThorsLogDebug("DeSerializationForBlock", "scanObject", "Ignoring field: ", key);
                     parser.ignoreValue();
                 }
                 else
@@ -245,11 +297,11 @@ class DeSerializationForBlock
         bool hasMoreValue()
         {
             ParserToken    tokenType = parser.getToken();
-            bool           result    = tokenType != ParserToken::MapEnd;
+            bool           result    = tokenType != ParserToken::MapEnd && tokenType != ParserToken::ArrayEnd;
             if (result)
             {
 #if defined(FULL_VALIDATION_OF_PARSER)
-                if (tokenType != ParserToken::Key)
+                if (!inputArray && tokenType != ParserToken::Key)
                 {
                     ThorsLogAndThrowError(std::runtime_error,
                                           "ThorsAnvil::Serialize::DeSerializationForBlock<Map>",
@@ -257,7 +309,14 @@ class DeSerializationForBlock
                                           "Expecting key token");
                 }
 #endif
-                key = parser.getKey();
+                if (inputArray) {
+                    using namespace std::string_view_literals;
+                    key = nextIndex < arrayInfo.size() ? arrayInfo[nextIndex++] : ""sv;
+                    parser.pushBackToken(tokenType);
+                }
+                else {
+                    key = parser.getKey();
+                }
             }
 
             return result;
@@ -274,14 +333,23 @@ class DeSerializationForBlock<TraitType::Value, T>
 {
     DeSerializer&       parent;
     ParserInterface&    parser;
+    bool                base;
     public:
-        DeSerializationForBlock(DeSerializer& parent, ParserInterface& parser)
+        DeSerializationForBlock(DeSerializer& parent, ParserInterface& parser, bool base = false)
             : parent(parent)
             , parser(parser)
+            , base{base}
         {}
+        bool getBase() const {return base;}
         void scanObject(T& object)
         {
             ParserToken    tokenType = parser.getToken();
+
+            if (base && tokenType == ParserToken::OKEndOfInput) {
+                base = false;
+                return;
+            }
+
             if (tokenType != ParserToken::Value)
             {
                 ThorsLogAndThrowError(std::runtime_error,
@@ -298,14 +366,23 @@ DeSerializationForBlock<TraitType::Custom_Depricated, T>
 {
     DeSerializer&       parent;
     ParserInterface&    parser;
+    bool                base;
     public:
-        DeSerializationForBlock(DeSerializer& parent, ParserInterface& parser)
+        DeSerializationForBlock(DeSerializer& parent, ParserInterface& parser, bool base = false)
             : parent(parent)
             , parser(parser)
+            , base{base}
         {}
+        bool getBase() const {return base;}
         void scanObject(T& object)
         {
             ParserToken    tokenType = parser.getToken();
+
+            if (base && tokenType == ParserToken::OKEndOfInput) {
+                base = false;
+                return;
+            }
+
             if (tokenType != ParserToken::Value)
             {
                 ThorsLogAndThrowError(std::runtime_error,
@@ -323,13 +400,24 @@ class DeSerializationForBlock<TraitType::Custom_Serialize, T>
 {
     DeSerializer&       parent;
     ParserInterface&    parser;
+    bool                base;
     public:
-        DeSerializationForBlock(DeSerializer& parent, ParserInterface& parser)
+        DeSerializationForBlock(DeSerializer& parent, ParserInterface& parser, bool base = false)
             : parent(parent)
             , parser(parser)
+            , base{base}
         {}
+        bool getBase() const {return base;}
         void scanObject(T& object)
         {
+            ParserToken    tokenType = parser.getToken();
+            if (base && tokenType == ParserToken::OKEndOfInput) {
+                base = false;
+                return;
+            }
+
+            parser.pushBackToken(tokenType);
+
             using SerializingType = typename Traits<std::remove_cv_t<T>>::SerializingType;
             SerializingType info;
             info.readCustom(parent, parser, object);
@@ -448,6 +536,8 @@ auto tryParsePolyMorphicObject(DeSerializer& parent, ParserInterface& parser, T&
 
     parsePolyMorphicObject(parent, parser, *object);
 }
+template<>
+inline auto tryParsePolyMorphicObject<std::nullptr_t>(DeSerializer&, ParserInterface&, std::nullptr_t&, long) -> void {}
 /* ------------ PolyMorphic DeSerializer ------------------------- */
 template<typename T>
 void parsePolyMorphicObject(DeSerializer& parent, ParserInterface& parser, T& object)
@@ -458,7 +548,7 @@ void parsePolyMorphicObject(DeSerializer& parent, ParserInterface& parser, T& ob
 }
 /* ------------ PolyMorphic DeSerializer For variant------------------------- */
 template<typename T, typename... Args>
-bool readVariantValue(ThorsAnvil::Serialize::DeSerializer& parent, ThorsAnvil::Serialize::ParserInterface& parser, std::variant<Args...>& dst, std::string_view key, std::string const& name)
+bool readVariantValue(ThorsAnvil::Serialize::DeSerializer& parent, ThorsAnvil::Serialize::ParserInterface& parser, bool& base, std::variant<Args...>& dst, std::string_view key, std::string const& name)
 {
     if (key != "" && key != Private::getPolymorphicMarker<T>(parser.config.polymorphicMarker)) {
         return false;
@@ -470,18 +560,19 @@ bool readVariantValue(ThorsAnvil::Serialize::DeSerializer& parent, ThorsAnvil::S
     using TraitBase = ThorsAnvil::Serialize::Traits<ValueType>;
     dst = ValueType{};
 
-    ThorsAnvil::Serialize::DeSerializationForBlock<TraitBase::type, T>   variantValueDeSerializer(parent, parser);
+    ThorsAnvil::Serialize::DeSerializationForBlock<TraitBase::type, T>   variantValueDeSerializer(parent, parser, base);
     variantValueDeSerializer.scanObject(std::get<T>(dst));
+    base = variantValueDeSerializer.getBase();
     return true;
 }
 
 template<typename... Args>
-void readVariant(ThorsAnvil::Serialize::DeSerializer& parent, ThorsAnvil::Serialize::ParserInterface& parser, std::variant<Args...>& dst)
+void readVariant(ThorsAnvil::Serialize::DeSerializer& parent, ThorsAnvil::Serialize::ParserInterface& parser, bool& base, std::variant<Args...>& dst)
 {
     using FirstType         = std::tuple_element_t<0, std::tuple<Args...>>;
     std::string key         = Private::getPolymorphicMarker<FirstType>(parser.config.polymorphicMarker);
     std::string className   = getPolymorphicClassName(parser, key);
-    bool        result      = (readVariantValue<Args>(parent, parser, dst, key, className) || ...);
+    bool        result      = (readVariantValue<Args>(parent, parser, base, dst, key, className) || ...);
     if (!result) {
         parser.ignoreValue();
     }
@@ -493,16 +584,25 @@ class DeSerializationForBlock<TraitType::Pointer, T>
 {
     DeSerializer&       parent;
     ParserInterface&    parser;
+    bool                base;
     public:
-        DeSerializationForBlock(DeSerializer& parent, ParserInterface& parser)
+        DeSerializationForBlock(DeSerializer& parent, ParserInterface& parser, bool base = false)
             : parent(parent)
             , parser(parser)
+            , base{base}
         {}
+        bool getBase() const {return base;}
         void scanObject(T& object)
         {
             Traits<std::remove_cv_t<T>>::release(object);
 
             ParserToken    tokenType = parser.getToken();
+
+            if (base && tokenType == ParserToken::OKEndOfInput) {
+                base = false;
+                return;
+            }
+
             if (parser.isValueNull())
             {
                 parser.ignoreDataValue();
@@ -520,15 +620,24 @@ class DeSerializationForBlock<TraitType::Pointer, std::shared_ptr<T>>
 {
     DeSerializer&       parent;
     ParserInterface&    parser;
+    bool                base;
     public:
-        DeSerializationForBlock(DeSerializer& parent, ParserInterface& parser)
+        DeSerializationForBlock(DeSerializer& parent, ParserInterface& parser, bool base = false)
             : parent(parent)
             , parser(parser)
+            , base{base}
         {}
+        bool getBase() const {return base;}
         void scanObject(std::shared_ptr<T>& object)
         {
             object.reset();
             ParserToken    tokenType = parser.getToken();
+
+            if (base && tokenType == ParserToken::OKEndOfInput) {
+                base = false;
+                return;
+            }
+
             if (tokenType == ParserToken::Value && parser.isValueNull())
             {
                 parser.ignoreDataValue();
@@ -550,18 +659,22 @@ class DeSerializationForBlock<TraitType::Reference, T>
 {
     DeSerializer&       parent;
     ParserInterface&    parser;
+    bool                base;
     public:
-        DeSerializationForBlock(DeSerializer& parent, ParserInterface& parser)
+        DeSerializationForBlock(DeSerializer& parent, ParserInterface& parser, bool base = false)
             : parent(parent)
             , parser(parser)
+            , base{base}
         {}
+        bool getBase() const {return base;}
         void scanObject(T& object)
         {
             using Trait         = Traits<std::remove_cv_t<T>>;
             using RefType       = typename Trait::RefType;
             using ValueGetter   = typename Trait::ValueGetter;
             ValueGetter         getter(parser);
-            DeSerializationForBlock<Traits<std::remove_cv_t<RefType>>::type, RefType>   deserializer(parent, parser);
+            DeSerializationForBlock<Traits<std::remove_cv_t<RefType>>::type, RefType>   deserializer(parent, parser, base);
+            base = deserializer.getBase();
             deserializer.scanObject(getter.getInputValue(object));
         }
 };
@@ -570,14 +683,17 @@ class DeSerializationForBlock<TraitType::Variant, T>
 {
     DeSerializer&       parent;
     ParserInterface&    parser;
+    bool                base;
     public:
-        DeSerializationForBlock(DeSerializer& parent, ParserInterface& parser)
+        DeSerializationForBlock(DeSerializer& parent, ParserInterface& parser, bool base = false)
             : parent(parent)
             , parser(parser)
+            , base{base}
         {}
+        bool getBase() const {return base;}
         void scanObject(T& object)
         {
-            readVariant(parent, parser, object);
+            readVariant(parent, parser, base, object);
         }
 };
 /*
@@ -590,14 +706,23 @@ class DeSerializationForBlock<TraitType::Enum, T>
 {
     DeSerializer&       parent;
     ParserInterface&    parser;
+    bool                base;
     public:
-        DeSerializationForBlock(DeSerializer& parent, ParserInterface& parser)
+        DeSerializationForBlock(DeSerializer& parent, ParserInterface& parser, bool base = false)
             : parent(parent)
             , parser(parser)
+            , base{base}
         {}
+        bool getBase() const {return base;}
         void scanObject(T& object)
         {
             ParserToken    tokenType = parser.getToken();
+
+            if (base && tokenType == ParserToken::OKEndOfInput) {
+                base = false;
+                return;
+            }
+
             if (tokenType != ParserToken::Value)
             {
                 ThorsLogAndThrowError(std::runtime_error,
@@ -624,13 +749,20 @@ class DeSerializationForBlock<TraitType::Array, T>
     DeSerializer&    parent;
     ParserInterface& parser;
     std::size_t      index;
+    bool                base;
     public:
-        DeSerializationForBlock(DeSerializer& parent, ParserInterface& parser)
+        DeSerializationForBlock(DeSerializer& parent, ParserInterface& parser, bool base = false)
             : parent(parent)
             , parser(parser)
             , index(-1)
+            , base{base}
         {
             ParserToken    tokenType = parser.getToken();
+
+            if (base && tokenType == ParserToken::OKEndOfInput) {
+                base = false;
+                return;
+            }
 
             if (tokenType != ParserToken::ArrayStart)
             {
@@ -641,6 +773,7 @@ class DeSerializationForBlock<TraitType::Array, T>
             }
         }
 
+        bool getBase() const {return base;}
         void scanObject(T& object)
         {
             while (hasMoreValue())
@@ -664,17 +797,27 @@ class DeSerializationForBlock<TraitType::Array, T>
 template<>
 class DeSerializationForBlock<TraitType::AnyBlock, ::ThorsAnvil::Serialize::AnyBlock>
 {
-    ParserInterface& parser;
+    ParserInterface&    parser;
+    bool                base;
     public:
-        DeSerializationForBlock(DeSerializer&, ParserInterface& parser)
+        DeSerializationForBlock(DeSerializer&, ParserInterface& parser, bool base = false)
             : parser(parser)
+            , base{base}
         {}
+        bool getBase() const {return base;}
 
         void scanObject(::ThorsAnvil::Serialize::AnyBlock& object)
         {
             ParserToken    tokenType = parser.getToken();
+
+            if (base && tokenType == ParserToken::OKEndOfInput) {
+                base = false;
+                return;
+            }
+
             switch (tokenType)
             {
+                case ParserToken::OKEndOfInput:
                 case ParserToken::Error:
                 case ParserToken::DocStart:
                 case ParserToken::DocEnd:
@@ -718,6 +861,7 @@ class DeSerializationForBlock<TraitType::AnyBlock, ::ThorsAnvil::Serialize::AnyB
 
                 switch (tokenType)
                 {
+                    case ParserToken::OKEndOfInput:
                     case ParserToken::Error:
                     case ParserToken::DocStart:
                     case ParserToken::DocEnd:
@@ -758,6 +902,7 @@ class DeSerializationForBlock<TraitType::AnyBlock, ::ThorsAnvil::Serialize::AnyB
                 }
                 switch (tokenType)
                 {
+                    case ParserToken::OKEndOfInput:
                     case ParserToken::Error:
                     case ParserToken::DocStart:
                     case ParserToken::DocEnd:
@@ -882,8 +1027,13 @@ inline void DeSerializer::parse(T& object)
 {
     try
     {
-        DeSerializationForBlock<Traits<std::remove_cv_t<T>>::type, T>     block(*this, parser);
-        block.scanObject(object);
+        DeSerializationForBlock<Traits<std::remove_cv_t<T>>::type, T>     block(*this, parser, true);
+        if (block.getBase()) {
+            block.scanObject(object);
+        }
+        if (!block.getBase()) {
+            parser.setEOF();
+        }
     }
     catch (std::exception const& e)
     {
@@ -1039,6 +1189,8 @@ auto tryPrintPolyMorphicObject(Serializer& parent, PrinterInterface& printer, T 
     SerializerForBlock<ThorsAnvil::Serialize::Traits<std::remove_cv_t<BaseType>>::type, BaseType>  block(parent, printer, *object);
     block.printMembers();
 }
+template<>
+inline auto tryPrintPolyMorphicObject<std::nullptr_t>(Serializer&, PrinterInterface&, std::nullptr_t const&, long) -> void {}
 /* ------------ PolyMorphic Serializer ------------------------- */
 template<typename T>
 void printPolyMorphicObject(Serializer& parent, PrinterInterface& printer, T const& object)
@@ -1209,6 +1361,27 @@ class SerializerForBlock<TraitType::Array, T>
         void printMembers()
         {
             parent.printObjectMembers(object);
+        }
+};
+
+template<typename T>
+class SerializerForBlock<TraitType::AnyBlock, T>
+{
+    Serializer&         parent;
+    PrinterInterface& printer;
+    T const&            object;
+    public:
+        SerializerForBlock(Serializer& parent, PrinterInterface& printer, T const& object, bool /*poly*/ = false)
+            : parent(parent)
+            , printer(printer)
+            , object(object)
+        {}
+        ~SerializerForBlock()
+        {
+        }
+        void printMembers()
+        {
+            printer.addRawValue(object.getView());
         }
 };
 

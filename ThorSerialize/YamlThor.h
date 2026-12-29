@@ -18,7 +18,6 @@
 #include "Exporter.h"
 #include "Importer.h"
 
-#include <ranges>
 #include <utility>
 
 namespace ThorsAnvil::Serialize
@@ -41,13 +40,6 @@ requires(Traits<T>::type != TraitType::Invalid)
 Exporter<Yaml, T> yamlExporter(T const& value, PrinterConfig const& config = PrinterConfig{})
 {
     return Exporter<Yaml, T>(value, config);
-}
-
-template<std::ranges::range R>
-requires(Traits<R>::type == TraitType::Invalid)
-ExporterRange<Yaml, R> yamlExporter(R range, PrinterConfig const& config = PrinterConfig{})
-{
-    return ExporterRange<Yaml, R>(std::move(range), config);
 }
 // @function-api
 // @param value                     The object to be de-serialized.

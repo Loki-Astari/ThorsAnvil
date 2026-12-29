@@ -83,7 +83,12 @@ class BsonPrinter: public PrinterInterface
 
         virtual void addValue(bool value)                           override    {if (writeProjection()){return;}writeBool(value);}
 
-        virtual void addValue(std::string_view const& value)        override    {if (writeProjection()){return;}writeString(value);}
+        virtual std::size_t addStringSize(std::string_view s)       override    {return writeStringSize(s);}
+        virtual void    addStringOpen(std::size_t size = 0)         override    {writeStringOpen(size);}
+        virtual void    addStringClose()                            override    {writeStringClose();}
+        virtual void    addStringBlock(std::string_view const& value) override  {writeStringBlock(value);}
+        virtual void    addValue(std::string_view const& s)         override    {if (writeProjection()){return;}PrinterInterface::addValue(s);}
+        using PrinterInterface::addValue;   // un-hide addValue(std::string_view) etc.
 
         virtual void addRawValue(std::string_view const& value)     override    {if (writeProjection()){return;}writeBinary(value);}
 
@@ -141,7 +146,11 @@ class BsonPrinter: public PrinterInterface
         template<typename Float>
         void writeFloat(Float value);
         void writeBool(bool value);
-        void writeString(std::string_view const& value);
+        bool writeGoodState = false;
+        std::size_t writeStringSize(std::string_view const& value);
+        void writeStringOpen(std::size_t size);
+        void writeStringClose();
+        void writeStringBlock(std::string_view const& value);
         void writeNull();
         void writeBinary(std::string_view const& value);
 

@@ -14,7 +14,7 @@ class Counter: public MongoActionWriteInterfaceTrivialImpl<Counter<F>>
     friend class ThorsAnvil::Serialize::Traits<Counter<F>>;
 
     std::string_view                count;
-    std::string_view                $db;
+    std::string_view                db;
     F                               query;
     std::optional<std::uint32_t>    limit;                  // Default no-limit (0 => no-limit)
     std::optional<std::uint32_t>    skip;                   // Default 0
@@ -27,7 +27,7 @@ class Counter: public MongoActionWriteInterfaceTrivialImpl<Counter<F>>
     public:
         Counter(std::string_view count, std::string_view db, CountConfig const& config, F query)
             : count(count)
-            , $db(db)
+            , db(db)
             , query(query)
             , limit(config.getLimit())
             , skip(config.getSkip())
@@ -93,6 +93,8 @@ CountResult Collection::countDocuments(CountConfig const& config)
 }
 
 ThorsAnvil_Template_MakeTrait(1,
-                        ThorsAnvil::DB::Mongo::Action::Counter,         count, $db, query, limit, skip,
+                        ThorsAnvil::DB::Mongo::Action::Counter,         count, db, query, limit, skip,
                                                                         hint, readConcern, maxTimeMS,
                                                                         collation, comment);
+ThorsAnvil_Template_MakeOverride(1,
+                        ThorsAnvil::DB::Mongo::Action::Counter,         {"db", "$db"});

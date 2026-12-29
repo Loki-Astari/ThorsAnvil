@@ -492,6 +492,11 @@ namespace loguru
 
 		You can you something other than the -v flag by setting the verbosity_flag option.
 	*/
+#ifdef THOR_COVERAGE
+	LOGURU_EXPORT
+	int unitTestInfo();
+#endif
+
 	LOGURU_EXPORT
 	void init(int& argc, char* argv[], const Options& options = {});
 

@@ -92,17 +92,11 @@ template<typename T>
 requires(Traits<T>::type != TraitType::Invalid)
 Exporter<Bson, T, BsonPrinterConfig, BsonPrinterConfig> bsonExporter(T const& value, PrinterConfig const& config = PrinterConfig{}, IdStore id = {})
 {
+    static_assert(!SinglePassRange<T>, "BSON can not serialize a single pass range (the size must be calculated before printing). Copy it into a container first.");
     BsonBaseTypeGetter<T>::validate(value);
 
     return Exporter<Bson, T, BsonPrinterConfig, BsonPrinterConfig>(value, BsonPrinterConfig{config, BsonBaseTypeGetter<T>::value, id});
 }
-template<std::ranges::range R>
-requires(Traits<R>::type == TraitType::Invalid)
-ExporterRangeBson<Bson, R> bsonExporter(R range, PrinterConfig const& config = PrinterConfig{}, IdStore id = {})
-{
-    return ExporterRangeBson<Bson, R>(std::move(range), BsonPrinterConfig{config, BsonContainer::Array, id});
-}
-
 // @function-api
 // @param value                     The object to be de-serialized.
 // @param config.parseStrictness    'Weak':    ignore missing extra fields. 'Strict': Any missing or extra fields throws exception.

@@ -1,5 +1,5 @@
-#ifndef THORSANVIL_NISSE_NISSEHTTP_RESPONSE_H
-#define THORSANVIL_NISSE_NISSEHTTP_RESPONSE_H
+#ifndef THORSANVIL_NISSE_HTTP_RESPONSE_H
+#define THORSANVIL_NISSE_HTTP_RESPONSE_H
 
 #include "NisseHTTPConfig.h"
 #include "StreamOutput.h"
@@ -33,8 +33,8 @@ class Response
 
 
         // Build up the response message.
-        void          setStatus(int code);
-        void          addHeaders(Header const& headers);
+        Response&     setStatus(int code);
+        Response&     addHeader(std::string_view head, std::string_view value);
         std::ostream& body(BodyEncoding encoding);
 
         // Simplifications to handling common cases.

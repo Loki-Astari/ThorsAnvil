@@ -150,7 +150,10 @@ void SocketStandard::setUpClientSocket(SocketService const& socketInfo)
     hints.ai_flags          = AI_PASSIVE;   /* This is for connect */
     hints.ai_protocol       = 0;            /* Any protocol */
 
-    AddressResult status = ::getAddressInfo(&socketInfo.host[0], &socketInfo.service[0], &hints);
+    std::string             host{socketInfo.host};
+    std::string             service{socketInfo.service};
+
+    AddressResult status = ::getAddressInfo(host.c_str(), service.c_str(), &hints);
     int             saveErrno   = status.first;
     AddressInfo*    result      = status.second;
 

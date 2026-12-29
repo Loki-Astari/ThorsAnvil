@@ -14,7 +14,7 @@ class Distinct: public MongoActionWriteInterfaceTrivialImpl<Distinct<F>>
     friend class ThorsAnvil::Serialize::Traits<Distinct<F>>;
 
     std::string_view                distinct;
-    std::string_view                $db;
+    std::string_view                db;
     std::string                     key;
     std::optional<F>                query;
     std::optional<ReadConcern>      readConcern;
@@ -24,7 +24,7 @@ class Distinct: public MongoActionWriteInterfaceTrivialImpl<Distinct<F>>
     public:
         Distinct(std::string_view count, std::string_view db, DistinctConfig const& config, std::string const& key, F query)
             : distinct(count)
-            , $db(db)
+            , db(db)
             , key(key)
             , query(query)
             , readConcern(config.getReadConcern())
@@ -89,5 +89,7 @@ DistinctResult<T> Collection::distinct(std::string const& key, DistinctConfig co
 }
 
 ThorsAnvil_Template_MakeTrait(1,
-                        ThorsAnvil::DB::Mongo::Action::Distinct,        distinct, $db, key, query,
+                        ThorsAnvil::DB::Mongo::Action::Distinct,        distinct, db, key, query,
                                                                         readConcern, collation, comment);
+ThorsAnvil_Template_MakeOverride(1,
+                        ThorsAnvil::DB::Mongo::Action::Distinct,        {"db", "$db"});

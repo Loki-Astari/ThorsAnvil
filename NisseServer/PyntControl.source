@@ -1,4 +1,4 @@
-#include "NisseServer.h"
+#include "Server.h"
 
 namespace TASock = ThorsAnvil::ThorsSocket;
 
@@ -6,7 +6,7 @@ namespace ThorsAnvil::Nisse::Server
 {
 
 NISSE_HEADER_ONLY_INCLUDE
-PyntControl::PyntControl(NisseServer& server)
+PyntControl::PyntControl(Server& server)
     : server{server}
 {}
 

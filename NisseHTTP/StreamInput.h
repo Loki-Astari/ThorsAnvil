@@ -1,5 +1,5 @@
-#ifndef THORSANVIL_NISSE_NISSEHTTP_STREAMINPUT_H
-#define THORSANVIL_NISSE_NISSEHTTP_STREAMINPUT_H
+#ifndef THORSANVIL_NISSE_HTTP_STREAMINPUT_H
+#define THORSANVIL_NISSE_HTTP_STREAMINPUT_H
 
 #include "NisseHTTPConfig.h"
 #include "Util.h"
@@ -31,6 +31,7 @@ class StreamBufInput: public std::streambuf
         Complete            complete;
         std::vector<char>   chunkBuffer;
     public:
+        ~StreamBufInput();
         StreamBufInput(std::istream& stream, BodyEncoding encoding, Complete&& complete);
         StreamBufInput(StreamBufInput&& move)                   noexcept;
         StreamBufInput& operator=(StreamBufInput&& move)        noexcept;

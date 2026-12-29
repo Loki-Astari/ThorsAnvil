@@ -14,7 +14,7 @@ JsonManualLexer::JsonManualLexer(ParserInterface& parser)
 THORS_SERIALIZER_HEADER_ONLY_INCLUDE
 int JsonManualLexer::yylex()
 {
-    char    next    = parser.peekNextNonSpaceValue();
+    int    next    = parser.peekNextNonSpaceValue();
     //buffer.clear();
     lastNull = false;
     switch (next)
@@ -48,6 +48,11 @@ int JsonManualLexer::yylex()
             lastToken = ThorsAnvil::Serialize::JSON_STRING;
             return 10;
         }
+        case -1:
+        {
+            lastToken = ThorsAnvil::Serialize::JSON_NULL;
+            return 0;
+        }
         default:
         {
             lastToken = ThorsAnvil::Serialize::JSON_NUMBER;
@@ -72,6 +77,20 @@ THORS_SERIALIZER_HEADER_ONLY_INCLUDE
 void JsonManualLexer::readNull()
 {
     checkFixed("null", 4);
+}
+
+THORS_SERIALIZER_HEADER_ONLY_INCLUDE
+ValueType JsonManualLexer::peekType() const
+{
+    switch (lastToken)
+    {
+        case ThorsAnvil::Serialize::JSON_TRUE:      return ValueType::Bool;
+        case ThorsAnvil::Serialize::JSON_FALSE:     return ValueType::Bool;
+        case ThorsAnvil::Serialize::JSON_NULL:      return ValueType::Null;
+        case ThorsAnvil::Serialize::JSON_NUMBER:    return ValueType::Number;
+        case ThorsAnvil::Serialize::JSON_STRING:    return ValueType::String;
+        default:                                    return ValueType::Error;
+    }
 }
 
 THORS_SERIALIZER_HEADER_ONLY_INCLUDE
@@ -178,7 +197,7 @@ void JsonManualLexer::getStringInto(std::string& value)
     if (next != '"')
     {
         ThorsLogAndThrowError(std::runtime_error,
-                              "ThorsAnvil::Serialize::JsonManualLexer",
+                            "ThorsAnvil::Serialize::JsonManualLexer",
                               "UnicodeWrapperIterator",
                               "String does not start with a \" character");
     }

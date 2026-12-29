@@ -6,6 +6,8 @@
 #include <openssl/err.h>
 #include <fcntl.h>
 #include <utility>
+#include <stdlib.h>
+#include <stdio.h>
 
 
 #ifdef  __WINNT__
@@ -28,6 +30,9 @@ int thorSetFDNonBlocking(int fd);
 int thorSetSocketNonBlocking(SOCKET fd);
 int thorCloseSocket(SOCKET fd);
 int thorShutdownSocket(SOCKET fd);
+int thorFork();
+int thorKill(int procId);
+int thorWaitPid(int procId, int* status);
 inline int thorGetSocketError()             {return WSAGetLastError();}
 inline SOCKET thorInvalidFD()               {return INVALID_SOCKET;}
 inline bool thorErrorIsTryAgain(int error)  {return error == WSATRY_AGAIN;}
@@ -40,6 +45,11 @@ char const* getErrMsgWin(int error);
 #include <netdb.h>
 #include <sys/uio.h>
 #include <errno.h>
+
+#include <sys/types.h>
+#include <unistd.h>
+#include <sys/wait.h>
+#include <signal.h>
 
 #define PAUSE_AND_WAIT(n)       sleep(n)
 #define NONBLOCKING_FLAG        O_NONBLOCK
@@ -56,6 +66,9 @@ int thorSetFDNonBlocking(int fd);
 int thorSetSocketNonBlocking(int fd);
 int thorCloseSocket(int fd);
 int thorShutdownSocket(int fd);
+int thorFork();
+int thorKill(int procId);
+int thorWaitPid(int procId, int* status);
 inline int thorGetSocketError()             {return errno;}
 inline int thorInvalidFD()                  {return -1;}
 inline bool thorErrorIsTryAgain(int error)  {return error == TRY_AGAIN;}

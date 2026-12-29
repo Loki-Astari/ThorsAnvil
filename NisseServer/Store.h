@@ -1,5 +1,5 @@
-#ifndef THORSANVIL_NISSE_STORE_H
-#define THORSANVIL_NISSE_STORE_H
+#ifndef THORSANVIL_NISSE_SERVER_STORE_H
+#define THORSANVIL_NISSE_SERVER_STORE_H
 
 #include "NisseServerConfig.h"
 #include "NisseUtil.h"
@@ -50,6 +50,7 @@ struct ServerData
     CoRoutine               coRoutine;
     Event                   readEvent;
     Pynt*                   pynt;
+    bool                    finished;
 };
 struct StreamData
 {
@@ -58,6 +59,7 @@ struct StreamData
     Event                   readEvent;
     Event                   writeEvent;
     Pynt*                   pynt;
+    bool                    finished;
 };
 struct OwnedFD
 {
@@ -75,7 +77,7 @@ struct SharedFD
 struct TimerData
 {
     int                     timerId;
-    int                     waitTime;       // microseconds. Be careful => 1,000,000 per second.
+    std::size_t             waitTime;       // microseconds. Be careful => 1,000,000 per second.
     TimerAction*            timerAction;
     EventHandler*           eventHandler;
     Event                   timerEvent;
@@ -126,7 +128,7 @@ struct StateUpdateCreateSharedFD
 struct StateUpdateCreateTimer
 {
     int                     timerId;
-    int                     waitTime;       // microseconds. Be careful => 1,000,000 per second.
+    std::size_t             waitTime;       // microseconds. Be careful => 1,000,000 per second.
     TimerAction*            timerAction;
     EventBase*              eventBase;
     EventHandler*           eventHandler;
@@ -170,6 +172,7 @@ class Store
     std::atomic<int>            openStreamCount = 0;
 
     public:
+        ~Store();
         StoreData&      getStoreData(int fd);
         int             getOpenConnections() const {return openStreamCount;}
         void            processUpdateRequest();

@@ -25,21 +25,21 @@ namespace ThorsAnvil::DB::Mongo::Auth::ScramSha256
 
 struct AuthInit: public MongoActionWriteInterfaceTrivialImpl<AuthInit>
 {
-    AuthInit(std::string const& db, std::string const& mechanism, std::string&& payload);
+    AuthInit(std::string db, std::string mechanism, std::string&& payload);
 
     std::int32_t        saslStart;
     std::string         mechanism;
-    std::string         $db;
+    std::string         db;
     Internal::Binary    payload;
 };
 
 struct AuthCont: public MongoActionWriteInterfaceTrivialImpl<AuthCont>
 {
-    AuthCont(std::int32_t convId, std::string const& db, std::string&& payload);
+    AuthCont(std::int32_t convId, std::string db, std::string&& payload);
 
     std::int32_t        saslContinue;
     std::int32_t        conversationId;
-    std::string         $db;
+    std::string         db;
     Internal::Binary    payload;
 };
 
@@ -57,10 +57,13 @@ void authenticate(MessageHandler& messageHandler, Auth::UserNamePassword const& 
 }
 
 // Traits classes used to define how objects are serialized.
-ThorsAnvil_MakeTrait(ThorsAnvil::DB::Mongo::Auth::ScramSha256::AuthInit,            saslStart, mechanism, payload, $db);
-ThorsAnvil_MakeTrait(ThorsAnvil::DB::Mongo::Auth::ScramSha256::AuthCont,            saslContinue, payload, conversationId, $db);
+ThorsAnvil_MakeTrait(ThorsAnvil::DB::Mongo::Auth::ScramSha256::AuthInit,            saslStart, mechanism, payload, db);
+ThorsAnvil_MakeTrait(ThorsAnvil::DB::Mongo::Auth::ScramSha256::AuthCont,            saslContinue, payload, conversationId, db);
 ThorsAnvil_ExpandTrait(ThorsAnvil::DB::Mongo::CmdReplyBase,
                      ThorsAnvil::DB::Mongo::Auth::ScramSha256::AuthReply,           conversationId, done, payload);
+
+ThorsAnvil_MakeOverride(ThorsAnvil::DB::Mongo::Auth::ScramSha256::AuthInit,         {"db", "$db"});
+ThorsAnvil_MakeOverride(ThorsAnvil::DB::Mongo::Auth::ScramSha256::AuthCont,         {"db", "$db"});
 
 #if defined(THORS_SERIALIZER_HEADER_ONLY) && THORS_SERIALIZER_HEADER_ONLY == 1
 #include "AuthenticateScramSha.source"

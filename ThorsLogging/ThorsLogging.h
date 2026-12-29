@@ -58,6 +58,40 @@ namespace loguru
 #else
 #include "loguru.hpp"
 #endif
+
+namespace ThorsAnvil
+{
+enum ThorsVerbosity
+{
+    // RPC-5424
+    // https://datatracker.ietf.org/doc/html/rfc5424#section-6.2.1
+     Emergency       /* system is unusable */                       = loguru::Verbosity_FATAL   /* -3 Terminates app */
+    ,Alert           /* action must be taken immediately */         = loguru::Verbosity_ERROR   /* -2                */
+    ,Critical        /* critical conditions */                      = loguru::Verbosity_WARNING /* -1                */
+    ,Error           /* error conditions */                         = loguru::Verbosity_INFO    /*  0 Default Logging <- Anything here or below is logged by default.*/
+    // Anything below here will not be logged unless you explicitly set the log level to that level.
+    ,Warning         // warning conditions                          = 1
+    ,Notice          // normal but significant condition            = 2
+    ,Info            // informational messages                      = 3
+    ,Debug           // debug-level messages                        = 4
+    // Thors extended levels.
+    // Not part of RFC-5424 but I use if for low level logging that I don't always want to see but sometimes it is nice
+    ,Track                                                          = 5
+    ,Trace                                                          = 6
+    ,LowLevel                                                       = 7
+    ,Fine                                                           = 8
+};
+
+#if 0
+// Values can be used with:
+    * ThorsLogLevelSet(level)
+    * ThorsLogLevel(level)
+    * ThorsLogLevelGet()
+    * ThorsLogAction()
+#endif
+}
+
+
 #include <stdexcept>
 #include <string>
 
@@ -184,12 +218,14 @@ while (false)
 #define ThorsLogAndThrowTrace(E, ...)   ThorsLogAndThrowAction(E,        7, __VA_ARGS__)
 #define ThorsLogAndThrowLowLevel(E, ...)ThorsLogAndThrowAction(E,        8, __VA_ARGS__)
 #define ThorsLogAndThrowFine(E, ...)    ThorsLogAndThrowAction(E,        9, __VA_ARGS__)
-#define ThorsLogFatal(...)              ThorsLogAction(FATAL,   __VA_ARGS__)
-#define ThorsLogError(...)              ThorsLogAction(ERROR,   __VA_ARGS__)
-#define ThorsLogWarning(...)            ThorsLogAction(WARNING, __VA_ARGS__)
-#define ThorsLogInfo(...)               ThorsLogAction(INFO,    __VA_ARGS__)
-#define ThorsLogDebug(...)              ThorsLogAction(3,       __VA_ARGS__)
-#define ThorsLogNote(...)               ThorsLogAction(4,       __VA_ARGS__)
+#define ThorsLogEmergency(...)          ThorsLogAction(FATAL,   __VA_ARGS__)
+#define ThorsLogAlert(...)              ThorsLogAction(ERROR,   __VA_ARGS__)
+#define ThorsLogCritical(...)           ThorsLogAction(WARNING, __VA_ARGS__)
+#define ThorsLogError(...)              ThorsLogAction(INFO,    __VA_ARGS__)
+#define ThorsLogWarning(...)            ThorsLogAction(1,       __VA_ARGS__)
+#define ThorsLogNotice(...)             ThorsLogAction(2,       __VA_ARGS__)
+#define ThorsLogInfo(...)               ThorsLogAction(3,       __VA_ARGS__)
+#define ThorsLogDebug(...)              ThorsLogAction(4,       __VA_ARGS__)
 #define ThorsLogTrack(...)              ThorsLogAction(5,       __VA_ARGS__)
 #define ThorsLogTrace(...)              ThorsLogAction(7,       __VA_ARGS__)
 #define ThorsLogLowLevel(...)           ThorsLogAction(8,       __VA_ARGS__)

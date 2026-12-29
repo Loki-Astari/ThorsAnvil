@@ -1,0 +1,146 @@
+#include "ConnectionUtil.h"
+
+#include <unistd.h>
+// #include <sys/prctl.h>
+#include <stdlib.h>
+// #include <string.h>
+#include <stdio.h>
+
+#include <iostream>
+
+namespace ThorsAnvil::ThorsSocket::ConnectionType
+{
+
+THORS_SOCKET_HEADER_ONLY_INCLUDE
+Executable::Executable([[maybe_unused]] ExecutableFile executable, [[maybe_unused]] Blocking blocking)
+    : FileDescriptor{}
+    , procId{0}
+    , childIn{0}
+    , childOut{0}
+{
+#ifdef  __WINNT__
+    ThorsLogAndThrowDebug(std::runtime_error,"ThorsAnvil::ThorsSocket::ConnectionType::Executable", "Executable", "This has not been tested on Windows");
+#else
+
+    int parentToChild[2];
+    if (::thorCreatePipe(parentToChild) != 0) {
+        ThorsLogAndThrowDebug(std::runtime_error,"ThorsAnvil::ThorsSocket::ConnectionType::Executable", "Executable", "pipe() for input stream failed: errno = ", errno, " msg >", getErrMsgUnix(errno), "<");
+    }
+    int childToParent[2];
+    if (::thorCreatePipe(childToParent) != 0) {
+        ::close(parentToChild[1]);
+        ::close(parentToChild[0]);
+        ThorsLogAndThrowDebug(std::runtime_error,"ThorsAnvil::ThorsSocket::ConnectionType::Executable", "Executable", "pipe() for output stream failed: errno = ", errno, " msg >", getErrMsgUnix(errno), "<");
+    }
+
+    procId = ::thorFork();
+    if (procId == -1) {
+        ::close(childToParent[1]);
+        ::close(childToParent[0]);
+        ::close(parentToChild[1]);
+        ::close(parentToChild[0]);
+        ThorsLogAndThrowDebug(std::runtime_error,"ThorsAnvil::ThorsSocket::ConnectionType::Executable", "Executable", "fork() of child failed: errno = ", errno, " msg >", getErrMsgUnix(errno), "<");
+    }
+    if (blocking == Blocking::No)
+    {
+        int result = ::thorSetFDNonBlocking(parentToChild[0])
+                ||   ::thorSetFDNonBlocking(parentToChild[1])
+                ||   ::thorSetFDNonBlocking(childToParent[0])
+                ||   ::thorSetFDNonBlocking(childToParent[1]);
+        if (result != 0)
+        {
+            ::close(childToParent[1]);
+            ::close(childToParent[0]);
+            ::close(parentToChild[1]);
+            ::close(parentToChild[0]);
+            ThorsLogAndThrowDebug(
+                std::runtime_error,
+                "ThorsAnvil::ThorsSocket::ConnectionType::Executable",
+                "Executable",
+                " :Failed to set non blocking.",
+                " errno = ", errno, " ", getErrNoStrUnix(errno),
+                " msg >", getErrMsgUnix(errno), "<"
+            );
+        }
+    }
+    if (procId != 0)
+    {
+        // This is the parent processes.
+        // So lets set the members correctly and get out of here.
+        childIn = parentToChild[1];
+        childOut = childToParent[0];
+        ::close(parentToChild[0]);
+        ::close(childToParent[1]);
+
+        ThorsLogTrack("ThorsAnvil::ThorsSocket::ConnectionType::Executable", "Executable", "Parent: The child processes created: ", executable.fileName);
+        return;
+    }
+
+    // This is the child processes
+    // connect the streams to stdin/stdout
+    ::dup2(parentToChild[0], STDIN_FILENO);
+    ::dup2(childToParent[1], STDOUT_FILENO);
+    // We are not connecting the stderr as this is used for logging.
+    //dup2(inpipefd[1], STDERR_FILENO);
+
+    // ask kernel to deliver SIGTERM in case the parent dies
+    // prctl(PR_SET_PDEATHSIG, SIGTERM);
+
+    // close unused pipe ends
+    ::close(parentToChild[1]);
+    ::close(parentToChild[0]);
+    ::close(childToParent[1]);
+    ::close(childToParent[0]);
+
+    // Convert arguments into expected format for execv function.
+    std::vector<char*>     args;
+    auto find = executable.fileName.find_last_of('/');
+    args.emplace_back(&(executable.fileName[0]) + (find == std::string::npos ? 0 : find + 1));
+    for (auto& a: executable.arguments) {
+        args.emplace_back(&a[0]);
+    }
+    args.emplace_back(nullptr);
+
+    // Replace this processes with the executable we want.
+    ThorsLogTrack("ThorsAnvil::ThorsSocket::ConnectionType::Executable", "Executable", "Child: about to exec the processes: ", executable.fileName);
+    ::execv(executable.fileName.c_str(), args.data());
+    ThorsLogAlert("ThorsAnvil::ThorsSocket::ConnectionType::Executable", "Executable", "Child: failed to start child processes. errno=", errno, " msg >" << getErrMsgUnix(errno) << "<");
+
+    // Nothing below this line should be executed by child process.
+    // If we get here it means that the execl function wasn't successful.
+    // So lets clean up and exit.
+    // Remember this is the child processes.
+    exit(1);
+#endif
+}
+
+THORS_SOCKET_HEADER_ONLY_INCLUDE
+Executable::~Executable()
+{
+    if (procId != 0) {
+        close();
+    }
+}
+
+THORS_SOCKET_HEADER_ONLY_INCLUDE
+void Executable::close()
+{
+    ::thorKill(procId); //send SIGKILL signal to the child process
+
+    int status = 25;
+    ::thorWaitPid(procId, &status);
+    procId = 0;
+
+    ::close(childOut);
+    childOut = -1;
+    ::close(childIn);
+    childIn = -1;
+}
+
+THORS_SOCKET_HEADER_ONLY_INCLUDE
+void Executable::release()
+{
+    ThorsLogAndThrowError(std::runtime_error, "ThorsAnvil::ThorsSocket::ConnectionType::Executable", "release", "Can't release an executable");
+}
+}
+

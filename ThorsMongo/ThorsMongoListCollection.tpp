@@ -16,7 +16,7 @@ class ListCollection: public MongoActionWriteInterfaceTrivialImpl<ListCollection
     friend class ThorsAnvil::Serialize::Traits<ListCollection<F>>;
 
     std::uint32_t                   listCollections;
-    std::string_view                $db;
+    std::string_view                db;
     std::optional<F>                filter;
     std::optional<bool>             nameOnly;
     std::optional<bool>             authorizedCollections;
@@ -25,7 +25,7 @@ class ListCollection: public MongoActionWriteInterfaceTrivialImpl<ListCollection
     public:
         ListCollection(std::string_view db, CommandConfig const& config, std::optional<F> filter)
             : listCollections(1)
-            , $db(db)
+            , db(db)
             , filter(filter)
             , nameOnly(config.getNameOnly())
             , authorizedCollections(config.getAuthorizedCollections())
@@ -85,7 +85,9 @@ LCRange DB::listCollections(CommandConfig const& config)
 
 }
 
+ThorsAnvil_Template_MakeOverride(1,
+                        ThorsAnvil::DB::Mongo::Action::ListCollection,  {"db", "$db"});
 ThorsAnvil_Template_MakeTrait(1,
-                        ThorsAnvil::DB::Mongo::Action::ListCollection,  listCollections, $db, filter,
+                        ThorsAnvil::DB::Mongo::Action::ListCollection,  listCollections, db, filter,
                                                                         nameOnly, authorizedCollections,
                                                                         comment);

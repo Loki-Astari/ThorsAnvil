@@ -100,6 +100,11 @@
  *              static void readCustom(DeSerializer& parent, ParserInterface& parser, T& object)
  *          };
  *
+ *     Note: There is a basic half implementation of SerializableType in CustomSerializer.h
+ *           This class defines the getPrintSize() and writeCustom() methods and all you need to do
+ *           is define the specialization of readCustom().
+ *
+ * ------------
  * Sometimes you can not use the key names you want (they are reserved words or contain
  * symbols that are not valid in identifiers in C++). So we provide a way to override
  * the member names supplied in the ThorsAnvil_MakeTrait() so they will be mapped to
@@ -764,7 +769,7 @@ class Traits<DataType>                                                  \
     static std::size_t getPrintSize(PrinterInterface& printer, DataType const& object, bool)\
     {                                                                   \
         SerializingType info;                                           \
-        return info.getPrintSize(printer, object);                      \
+        return info.getPrintSize(printer, object);     \
     }                                                                   \
 };                                                                      \
 }                                                                       \
@@ -819,7 +824,57 @@ class Traits<EnumName>                                                  \
                                       "serializeForBlock",              \
                                       "Invalid Enum Value");            \
             }                                                           \
-            printer.addValue(getValues().find(object)->second);         \
+            printer.addValue(find->second);                             \
+        }                                                               \
+};                                                                      \
+}                                                                       \
+DO_ASSERT(EnumName)
+
+#define ThorsAnvil_MakeEnumAlt(EnumName, ...)                           \
+namespace ThorsAnvil::Serialize {                                       \
+template<>                                                              \
+class Traits<EnumName>                                                  \
+{                                                                       \
+    public:                                                             \
+        static constexpr    TraitType       type = TraitType::Enum;     \
+        static std::vector<std::string_view> const& getValues()         \
+        {                                                               \
+            using std::string_literals::operator""s;                    \
+            static const std::vector<std::string_view> values =         \
+            {                                                           \
+                __VA_ARGS__                                             \
+            };                                                          \
+            return values;                                              \
+        }                                                               \
+        static std::string to_string(EnumName val) {return std::string{getValues()[static_cast<int>(val)]};} \
+        static EnumName getValue(std::string const& val, std::string const&) \
+        {                                                               \
+            std::vector<std::string_view> const& values = getValues();  \
+            for (std::size_t loop = 0; loop < values.size(); ++loop)    \
+            {                                                           \
+                if (val == values[loop]) {                              \
+                    return static_cast<EnumName>(loop);                 \
+                }                                                       \
+            }                                                           \
+            ThorsLogAndThrowError(std::runtime_error,                   \
+                                  "ThorsAnvil::Serialize::Traits<EnumName>", \
+                                  "getValue",                           \
+                                  "Invalid Enum Value");                \
+        }                                                               \
+        static std::size_t getPrintSize(PrinterInterface& printer, EnumName const& value, bool)\
+        {                                                               \
+            return printer.getSizeValue(getValues()[static_cast<int>(value)]); \
+        }                                                               \
+        static void serializeForBlock(PrinterInterface& printer, EnumName const& object) \
+        {                                                               \
+            auto values = getValues();                                  \
+            if (static_cast<std::size_t>(object) >= values.size()) {    \
+                ThorsLogAndThrowError(std::runtime_error,               \
+                                      "ThorsAnvil::Serialize::Traits<EnumName>", \
+                                      "serializeForBlock",              \
+                                      "Invalid Enum Value");            \
+            }                                                           \
+            printer.addValue(getValues()[static_cast<int>(object)]);     \
         }                                                               \
 };                                                                      \
 }                                                                       \
@@ -946,8 +1001,15 @@ class AnyBlock
 {
     std::stringstream data;
     public:
-        std::string         getString() const {return data.str();}
+        AnyBlock()                      = default;
+        AnyBlock(AnyBlock const& copy)        {data << copy.data.view();}
+        AnyBlock(AnyBlock&&)            = default;
+        AnyBlock& operator=(AnyBlock const& copy) {data.clear();data << copy.data.view();return *this;}
+        AnyBlock& operator=(AnyBlock&&) = default;
 
+        std::string         getString() &&      {return std::move(data).str();}
+        std::string         getString() const&  {return data.str();}
+        std::string_view    getView()   const   {return data.view();}
 
         void openMap()                              {data << "{";}
         void closeMap()                             {data << "}";}
@@ -956,6 +1018,10 @@ class AnyBlock
         void addKey(ParserInterface& parser)        {data << "\"" << parser.getKey() << "\":";}
         void addValue(ParserInterface& parser)      {data << parser.getRawValue();}
         void next()                                 {data << ",";}
+        void reset()                                {data.str("");}
+
+        std::strong_ordering operator<=>(AnyBlock const& rhs) const {return data.str() <=> rhs.data.str();}
+        bool                  operator==(AnyBlock const& rhs) const {return data.str() == rhs.data.str();}
 };
 
 template<typename T>

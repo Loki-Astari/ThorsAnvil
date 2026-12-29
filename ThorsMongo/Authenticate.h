@@ -29,7 +29,7 @@ struct HandShake: public MongoActionWriteInterfaceTrivialImpl<HandShake>
     friend ThorsAnvil::Serialize::Traits<HandShake>;
     int             hello;
     std::string     saslSupportedMechs;
-    std::string     $db;
+    std::string     db;
     std::string     hostInfo;
     Client          client;
     Compression     compression;
@@ -84,7 +84,8 @@ class Authenticate
 
 }
 
-ThorsAnvil_MakeTrait(ThorsAnvil::DB::Mongo::Auth::HandShake,          hello, saslSupportedMechs, $db, hostInfo, client, compression);
+ThorsAnvil_MakeTrait(ThorsAnvil::DB::Mongo::Auth::HandShake,          hello, saslSupportedMechs, db, hostInfo, client, compression);
+ThorsAnvil_MakeOverride(ThorsAnvil::DB::Mongo::Auth::HandShake, {"db", "$db"});
 ThorsAnvil_ExpandTrait(ThorsAnvil::DB::Mongo::CmdReplyBase,
                      ThorsAnvil::DB::Mongo::Auth::HandShakeReply,     topologyVersion, localTime, maxBsonObjectSize, maxMessageSizeBytes, maxWriteBatchSize, logicalSessionTimeoutMinutes, connectionId, minWireVersion, maxWireVersion, ismaster, readOnly, isWritablePrimary, saslSupportedMechs, compression);
 

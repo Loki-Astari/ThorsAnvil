@@ -69,7 +69,7 @@ struct Application
 {
     std::string     name;
 
-    Application(std::string const& application);
+    Application(std::string application);
 };
 
 struct Client
@@ -79,7 +79,7 @@ struct Client
     OS                          os;
     std::optional<std::string>  platform;
 
-    Client(std::string const& application, std::optional<std::string> const& platform = {});
+    Client(std::string application, std::optional<std::string> const& platform = {});
 };
 
 struct Version

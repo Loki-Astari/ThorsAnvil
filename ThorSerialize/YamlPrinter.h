@@ -35,6 +35,8 @@ class YamlPrinter: public PrinterInterface
     void init();
     void complete();
 
+    bool                writeGoodState = false;
+
     public:
         YamlPrinter(std::ostream& output, PrinterConfig config = PrinterConfig{});
         YamlPrinter(std::string& output, PrinterConfig config = PrinterConfig{});
@@ -70,9 +72,12 @@ class YamlPrinter: public PrinterInterface
 
         virtual void addValue(bool value)                   override    {emit(value?"true":"false");}
 
-        virtual void addValue(std::string_view const& value)override    {emit(std::string(value));}
+        virtual void addStringOpen(std::size_t)             override    {writeGoodState = true;}
+        virtual void addStringClose()                       override    {}
+        virtual void addStringBlock(std::string_view const& value) override;
+        using PrinterInterface::addValue;   // un-hide addValue(std::string_view) etc.
 
-        virtual void addRawValue(std::string_view const& value)override {emit(value);}
+        virtual void addRawValue(std::string_view const& value)override;
 
         virtual void addNull()                              override    {emitNull();}
 };

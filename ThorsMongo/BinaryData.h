@@ -18,19 +18,16 @@ namespace ThorsAnvil::DB::Mongo::Internal
 class Binary
 {
     private:
-        int                 type;
+        // int                 type;
         std::string         data;
 
     public:
-        Binary(int type, std::string const& init)
-            : type(type)
-            , data(std::begin(init), std::end(init))
+        Binary(std::string init)
+            : data(std::move(init))
         {}
-        Binary(int type)
-            : type(type)
+        Binary()
         {}
         std::string const&  getData() const             {return data;}
-        int                 getType() const             {return type;}
         std::size_t         getSize() const             {return data.size();}
         void                resize(std::size_t size)    {data.resize(size);}
         char const*         getBuffer() const           {return &data[0];}

@@ -43,21 +43,21 @@ ParserToken JsonParser::getNextToken()
     // State transition table;
     static State   stateTable[][14]   =
     {
-        /* Token   ->   0,      1,      2,      3,      4,      5,      6,      7,      8,      9,      10,     11,     12      13*/
-        /* Error */ {   Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error   },
-        /* Init  */ {   Error,  OpenM,  Error,  OpenA,  Error,  Error,  Error,  ValueD, ValueD, ValueD, ValueD, ValueD, ValueD, ValueD  },
-        /* OpenM */ {   Error,  Error,  CloseM, Error,  Error,  Error,  Error,  Error,  Error,  Error,  Key,    Error,  Error,  Error   },
-        /* Key   */ {   Error,  Error,  Error,  Error,  Error,  Error,  Colon,  Error,  Error,  Error,  Error,  Error,  Error,  Error   },
-        /* Colon */ {   Error,  OpenM,  Error,  OpenA,  Error,  Error,  Error,  ValueM, ValueM, ValueM, ValueM, ValueM, ValueM, ValueM  },
-        /* ValueM*/ {   Error,  Error,  CloseM, Error,  Error,  CommaM, Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error   },
-        /* CommaM*/ {   Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error,  Key,    Error,  Error,  Error   },
-        /* CloseM*/ {   Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error   },
-        /* OpenA */ {   Error,  OpenM,  Error,  OpenA,  CloseA, Error,  Error,  ValueA, ValueA, ValueA, ValueA, ValueA, ValueA, ValueA  },
-        /* ValueA*/ {   Error,  Error,  Error,  Error,  CloseA, CommaA, Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error   },
-        /* CommaA*/ {   Error,  OpenM,  Error,  OpenA,  Error,  Error,  Error,  ValueA, ValueA, ValueA, ValueA, ValueA, ValueA, ValueA  },
-        /* CloseA*/ {   Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error   },
-        /* ValueD*/ {   Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error   },
-        /* Done  */ {   Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error   },
+        /* Token   ->   0,              1,      2,      3,      4,      5,      6,      7,      8,      9,      10,     11,     12      13*/
+        /* Error */ {   Error,          Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error   },
+        /* Init  */ {   Done,           OpenM,  Error,  OpenA,  Error,  Error,  Error,  ValueD, ValueD, ValueD, ValueD, ValueD, ValueD, ValueD  },
+        /* OpenM */ {   Error,          Error,  CloseM, Error,  Error,  Error,  Error,  Error,  Error,  Error,  Key,    Error,  Error,  Error   },
+        /* Key   */ {   Error,          Error,  Error,  Error,  Error,  Error,  Colon,  Error,  Error,  Error,  Error,  Error,  Error,  Error   },
+        /* Colon */ {   Error,          OpenM,  Error,  OpenA,  Error,  Error,  Error,  ValueM, ValueM, ValueM, ValueM, ValueM, ValueM, ValueM  },
+        /* ValueM*/ {   Error,          Error,  CloseM, Error,  Error,  CommaM, Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error   },
+        /* CommaM*/ {   Error,          Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error,  Key,    Error,  Error,  Error   },
+        /* CloseM*/ {   Error,          Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error   },
+        /* OpenA */ {   Error,          OpenM,  Error,  OpenA,  CloseA, Error,  Error,  ValueA, ValueA, ValueA, ValueA, ValueA, ValueA, ValueA  },
+        /* ValueA*/ {   Error,          Error,  Error,  Error,  CloseA, CommaA, Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error   },
+        /* CommaA*/ {   Error,          OpenM,  Error,  OpenA,  Error,  Error,  Error,  ValueA, ValueA, ValueA, ValueA, ValueA, ValueA, ValueA  },
+        /* CloseA*/ {   Error,          Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error   },
+        /* ValueD*/ {   Error,          Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error   },
+        /* Done  */ {   Error,          Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error,  Error   },
     };
 
     int index = lexer.yylex();
@@ -110,6 +110,8 @@ ParserToken JsonParser::getNextToken()
             currentEnd  = currentState    = parrentState.back();
             parrentState.pop_back();
             return ParserToken::ArrayEnd;
+        case Done:
+            return ParserToken::OKEndOfInput;
 
         // Anything else is an error.
         // We don't have a default as it should never happen.
@@ -147,6 +149,9 @@ std::string_view JsonParser::getKey()
 {
     return getString();
 }
+
+THORS_SERIALIZER_HEADER_ONLY_INCLUDE
+ValueType JsonParser::peekType() const                       {return lexer.peekType();}
 
 THORS_SERIALIZER_HEADER_ONLY_INCLUDE void JsonParser::getValue(short int& value)                     {value = lexer.scan<short int>();}
 THORS_SERIALIZER_HEADER_ONLY_INCLUDE void JsonParser::getValue(int& value)                           {value = lexer.scan<int>();}

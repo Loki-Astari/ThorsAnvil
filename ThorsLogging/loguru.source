@@ -599,6 +599,11 @@ namespace loguru
 	#endif
 	}
 
+	int unitTestInfo()
+	{
+		return s_callbacks.size();
+	}
+
 	void init(int& argc, char* argv[], const Options& options)
 	{
 		CHECK_GT_F(argc,       0,       "Expected proper argc/argv");
