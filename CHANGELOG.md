@@ -4,6 +4,71 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [12.0.0]
+
+### Breaking Changes (ThorsLogging)
+- Logging macros renamed to match the RFC-5424 severity names.
+- `SocketStream` constructor from a `Socket` is now `explicit`
+
+### Breaking Changes (Nisse)
+- Renamed `NisseServer` to `Server` (header `NisseServer/NisseServer.h` is now `NisseServer/Server.h`)
+- Removed `ClientResponse`, `ClientStream` and the old `ClientRequest` class (use `ClientHTTP`)
+- `Response::addHeaders()` replaced by `Response::addHeader(name, value)`; `HeaderResponse` and `HeaderPassThrough` removed
+
+### Breaking Changes (Mug)
+- Renamed `MugServer` to `Server` and `MugServerMode` to `ServerMode`
+
+### Added (ThorsSerializer)
+- Any C++20 range can be serialized as an array, including as a member of another object
+- `std::vector<std::pair<std::string, T>>` is serialized as an object, maintaining insertion order
+- Objects can be loaded from an array by position
+- `ThorsAnvil_MakeEnumAlt()`: enums whose serialized names are not valid C++ identifiers
+- `CustomSerializer.h`: helper classes for writing custom serializers
+- `peekType()`: look at the type of the next value before reading it
+- Support for `std::nullptr_t`, and copy/move/comparison of `AnyBlock`
+
+### Added (ThorsSocket)
+- Child executable as a stream source (`ExecutableFile`)
+
+### Added (Nisse)
+- `ClientHTTP`: HTTP client with persistent connections and automatic reconnect
+- `Nisse::HTTP::Server`: simple HTTP server with a built-in control port
+- `ContextThreadNotify`: notifies client code when a coroutine may have moved to a different thread
+
+### Changed
+- HTTP header fields are case insensitive (Nisse)
+- The connection to Slack is now persistent and reused between messages (NisseBolt)
+
+### Fixed
+- Reaching the end of the stream before reading any data sets `eof` rather than throwing (ThorsSerializer)
+- `AnyBlock` data is no longer escaped when written to JSON (ThorsSerializer)
+- Writing to a closed socket or pipe no longer kills the process: `SIGPIPE` is now ignored (ThorsSocket)
+- Handle sockets being closed by another thread (ThorsSocket)
+- Fixed multiple requests on one connection, unread request bodies and chunked stream termination (Nisse)
+- `addTimer()` correctly handles long timers (Nisse)
+- Fixed post-increment of `Base64EncodeIterator` (ThorsCrypto)
+
+## [11.1.0] - 2026-07-06
+
+### Breaking Changes
+- `ThorsLogAll` replaced by `ThorsLogFine` (ThorsLogging)
+- `API::Message` merged into `Event::Message` (NisseBolt)
+
+### Added
+- Finer grained logging macros: `ThorsLogNote`, `ThorsLogLowLevel`, `ThorsLogFine` (ThorsLogging)
+- `ThorsAnvil_TemplatePack_MakeTrait()`: serialize classes that have a template parameter pack (ThorsSerializer)
+- `And`, `Or` and `Nor` queries accept any number of conditions (ThorsMongo)
+- `empty()` and `size()` methods on `Range` (ThorsMongo)
+- Support for many more Slack message fields (NisseBolt)
+
+### Changed
+- `ObjectID` can be constructed from a `std::string_view` (ThorsSerializer)
+- Improved logging (Nisse, ThorsSocket)
+- Removed the dependency on `lsb-release`
+
+### Fixed
+- Fixed size calculation of non-POD types in query actions (ThorsMongo)
+
 ## [11.0.0] - 2026-06-24
 
 ### Added (ThorsMongo)
