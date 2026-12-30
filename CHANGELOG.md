@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [14.0.1]
+
+### Add NissMCP
+- C++ MCPServer Framework.
+
+## [13.0.0]
+
+### None
+
 ## [12.0.0]
 
 ### Breaking Changes (ThorsLogging)
