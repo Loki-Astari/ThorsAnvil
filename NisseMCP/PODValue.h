@@ -102,6 +102,7 @@ class PODValue
                 case PODType::Object:       return stream << data.getData<JSONObject>().getView();
                 case PODType::Null:         return stream << "null";
             }
+            return stream;
         }
 };
 using OptPODValue = std::optional<PODValue>;

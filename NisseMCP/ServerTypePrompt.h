@@ -61,8 +61,4 @@ class Prompt: public Data::Prompt
 };
 }
 
-#if defined(NISSEMCP_HEADER_ONLY) && NISSEMCP_HEADER_ONLY == 1
-#include "ServerTypePrompt.source"
-#endif
-
 #endif

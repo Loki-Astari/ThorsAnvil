@@ -200,14 +200,14 @@ void Client::retrieveFromServerDiscovery(std::function<void()>&& followup)
         currentVersion  = findMaximumSharedVersion(requestedVersion, serverVersions);
 
         if (response._meta.has_value()) {
-            serverInfo.icons        = response._meta.value().serverInfo.icons.value_or({});
+            serverInfo.icons        = response._meta.value().serverInfo.icons.value_or(Data::Icons{});
             serverInfo.name         = response._meta.value().serverInfo.name;
             serverInfo.version      = response._meta.value().serverInfo.version;
-            serverInfo.title        = response._meta.value().serverInfo.title.value_or({});
-            serverInfo.description  = response._meta.value().serverInfo.description.value_or({});
-            serverInfo.websiteUrl   = response._meta.value().serverInfo.websiteUrl.value_or({});
+            serverInfo.title        = response._meta.value().serverInfo.title.value_or("");
+            serverInfo.description  = response._meta.value().serverInfo.description.value_or("");
+            serverInfo.websiteUrl   = response._meta.value().serverInfo.websiteUrl.value_or("");
         }
-        serverInfo.instructions = response.instructions.value_or({});
+        serverInfo.instructions = response.instructions.value_or("");
         serverInfo.ttl          = std::chrono::milliseconds{response.ttlMs};
 
         reactor.addTimer(std::chrono::milliseconds{response.ttlMs}, [&]()

@@ -7,8 +7,4 @@
 #include "ClientConfig.h"
 #include "Server.h"
 
-#if defined(NISSEMCP_HEADER_ONLY) && NISSEMCP_HEADER_ONLY == 1
-#include "NisseMCP.source"
-#endif
-
 #endif

@@ -534,7 +534,8 @@ std::string EventHandler::UserActionCallback::getCheckBoxValue(API::BlockActions
     std::string const& blockId = userAction.actions.value()[0].block_id;
     // We are searching fro the block that contains the set of checkboxes.
     for (auto& block : blocks) {
-        std::string const& theBlockId = std::visit(BlockIdGetter{}, block);
+        BlockIdGetter   blockIdGetter;
+        std::string const& theBlockId = std::visit(blockIdGetter, block);
         if (theBlockId == blockId) {
             // The initOptions is the value we need to update in the UI.
             // We need to find this to update it but also extract the initial state.
@@ -554,8 +555,8 @@ std::string EventHandler::UserActionCallback::getCheckBoxValue(API::BlockActions
         plugin.client.validateMessage(ThorsAnvil::Slack::API::Views::Update{.view = {
                                                                                      .title = view.title,
                                                                                      .blocks = blocks,
-                                                                                     .close = *view.close,
-                                                                                     .submit = *view.submit,
+                                                                                     .close = view.close   ? BlockKit::OptPlainText{*view.close}  : std::nullopt, //*view.close,
+                                                                                     .submit = view.submit ? BlockKit::OptPlainText{*view.submit} : std::nullopt, // *view.submit,
                                                                                      .private_metadata = view.private_metadata,
                                                                                      .callback_id = view.callback_id,
                                                                                      .clear_on_close = view.clear_on_close,
@@ -615,7 +616,8 @@ BlockKit::VecElOption&  EventHandler::UserActionCallback::getInitialOptions(Bloc
         BlockKit::Actions& actionsBlock = std::get<BlockKit::Actions>(block);
         std::vector<BlockKit::ElActive>& actionBlockElements = actionsBlock.elements;
         for (auto& element: actionBlockElements) {
-            std::string const& actionId = std::visit(ActionIdGetter{}, element);
+            ActionIdGetter     actionIdGetter;
+            std::string const& actionId = std::visit(actionIdGetter, element);
             if (action_id == actionId) {
                 BlockKit::Checkboxes& inputCheckBox = std::get<BlockKit::Checkboxes>(element);
                 if (!inputCheckBox.initial_options.has_value()) {
